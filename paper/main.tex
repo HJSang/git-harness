@@ -59,7 +59,7 @@ Because these subsystems live in separate logs and mutable directories, rewindin
 We present git-harness, an open-source, zero-dependency coding agent harness built directly on Git's content-addressed object model and plumbing.
 Every turn, workspace snapshot, offloaded tool output, and subagent branch is stored as an immutable Git object in an isolated namespace, leaving the host repository untouched.
 This single substrate provides atomic conversation-and-code rewind, append-only prompt prefixes, exact retrieval of compacted history, and single-file Git bundle reproducibility.
-On the full 89-task Terminal-Bench v2.1 sweep, Git checkpointing adds only $0.18\%$ median wall-time overhead, git-harness cuts uncached prefill by $2.42\times$ compared to Pi, and every trial exports a valid bundle even across timeouts.
+On the full 89-task Terminal-Bench v2.1 sweep, git-harness solves $79/89$ ($88.8\%$) tasks compared to Pi's $76/89$ ($85.4\%$), runs faster ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median), lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$), adds only $0.55\%$ median Git overhead, and exports valid forensic bundles on all 89 runs.
 Across a 240-trial evaluation spanning four frontier models and five harnesses, git-harness reaches competitive accuracy within $1.33\times$ of the cheapest harness per passed task while exposing distinct harness-level failure modes and cost drivers.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
@@ -107,7 +107,7 @@ Unlike Prime Agent~\citep{karten2026primeagent}, which pairs a persistent Python
 Every run also exports per-step timing and token telemetry alongside its Git bundle, making it straightforward to separate harness bugs from model capability limits~\citep{sghaier2026dontblame,zhang2026disclose}.
 
 We evaluate git-harness from repository microbenchmarks through full containerized sweeps and cross-harness studies.
-On the 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, Git checkpointing adds only $0.18\%$ median wall time, weighted KV-cache hit rate reaches $97.4\%$ ($2.42\times$ lower uncached prefill than Pi, Wilcoxon $p = 0.029$), and all 89 trials export valid bundles with zero harness crashes.
+On the 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, git-harness reaches $79/89$ ($88.8\%$) Pass@1 vs.\ Pi's $76/89$ ($85.4\%$), finishes faster ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median; $194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$ mean), reduces mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$), adds only $0.55\%$ median Git overhead, and exports valid bundles on all 89 trials with zero harness crashes.
 A single-seed four-arm ablation on 15 feature-active tasks examines blob offloading, stuck-loop guardrails, and eager Turn-0 subagent delegation, showing that disabling always-on subagents cuts median cost by $55\%$.
 Across 240 matrix trials spanning four frontier models and five harnesses (four per model), git-harness achieves competitive accuracy within $1.33\times$ of the cheapest harness per pass and surfaces distinct per-harness failure modes.
 
@@ -171,8 +171,9 @@ Actual cache hits still depend on provider-side TTL and eviction, which lie outs
 
 \subsection{Wave-parallel runtime, blob offloading, and subagent orchestration}
 \label{sec:runtime-orch}
-\paragraph{Minimal four-tool runtime (Layer 2).}
+\paragraph{Minimal four-tool runtime and optional stateful Python REPL (Layer 2).}
 Layer~2 exposes four core tools (\texttt{read}, \texttt{write}, \texttt{edit}, \texttt{bash}) with wave-parallel execution: contiguous read-only or parallel-safe calls execute concurrently with deterministic output ordering, while mutating calls act as ordering barriers.
+An optional persistent \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns and restarts automatically on timeout or crash, while a per-step streaming watchdog and a Git-native pre-exit workspace diff hook guard against runaway turns and stray temporary files.
 The \texttt{read} tool handles line ranges, multimodal images, historical commit files, skill documents, and offloaded blobs.
 Any tool output exceeding a threshold ($8\,\mathrm{KiB}$ default for \texttt{bash}) is written directly to Git's object store and replaced in L1 with a head-and-tail preview plus a content-addressed blob pointer, combining observation masking~\citep{lindenbauer2025complexity} with exact on-demand retrieval.
 
@@ -293,15 +294,15 @@ We evaluated git-harness against Pi on all 89 Terminal-Bench v2.1 tasks~\citep{m
 \toprule
 \textbf{Metric} & \textbf{\texttt{pi}} & \textbf{\texttt{git-harness}} \\
 \midrule
-Tasks Passed (Clean Full-Sweep Pass@1) & $76 / 89$ ($85.39\%$) & $72 / 89$ ($80.90\%$) \\
-McNemar Exact Two-Sided $p$ & --- & $p = 0.455$ ($6$ vs.\ $10$) \\
-Failures (Logic / AgentTO / VerifTO / Crash) & $10$ / $2$ / $1$ / $0$ & $12$ / $4$ / $1$ / \textbf{$0$} \\
-Agent Duration (Median / Mean) & $72.9\,\mathrm{s}$ / $231.2\,\mathrm{s}$ & $124.9\,\mathrm{s}$ / $366.5\,\mathrm{s}$ \\
-Est.\ API Cost (Median / Mean, 10:1 cache) & $\$0.141$ / $\$0.282$ & $\$0.161$ / $\$0.519$ \\
-Per-Task KV-Cache Hit (Mean / Median) & $86.19\%$ / $87.39\%$ & \textbf{$87.64\%$ / $88.78\%$} ($p=0.029$) \\
-Weighted Live KV-Cache Hit Rate & $93.71\%$ & \textbf{$97.40\%$} ($2.42\times$ less uncached) \\
-Git Checkpoint Overhead (Median / Mean) & --- & \textbf{$0.176\%$ / $0.585\%$} \\
-Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $62.9\,\mathrm{KB}$ med)} \\
+Tasks Passed (Clean Full-Sweep Pass@1) & $76 / 89$ ($85.39\%$) & \textbf{$79 / 89$ ($88.76\%$)} \\
+McNemar Exact Two-Sided $p$ & --- & $p = 0.549$ ($7$ vs.\ $4$) \\
+Failures (Logic / AgentTO / VerifTO / Crash) & $10$ / $2$ / $1$ / $0$ & \textbf{$9$ / $1$ / $0$ / $0$} \\
+Agent Duration (Median / Mean) & $72.9\,\mathrm{s}$ / $231.2\,\mathrm{s}$ & \textbf{$68.5\,\mathrm{s}$ / $194.6\,\mathrm{s}$} \\
+Est.\ API Cost (Median / Mean, 10:1 cache) & $\$0.141$ / $\$0.282$ & $\$0.150$ / \textbf{$\$0.238$} \\
+Per-Task KV-Cache Hit (Mean / Median) & $86.19\%$ / $87.39\%$ & \textbf{$86.95\%$ / $88.72\%$} \\
+Weighted Live KV-Cache Hit Rate & $93.71\%$ & \textbf{$94.08\%$} \\
+Git Checkpoint Overhead (Median / Mean) & --- & \textbf{$0.545\%$ / $1.248\%$} \\
+Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $42.5\,\mathrm{KB}$ med)} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -309,21 +310,21 @@ Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $62.
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_kvcache.pdf}
-\caption{\textbf{KV-cache efficiency across 89 Terminal-Bench v2.1 tasks.} (a) Empirical CDF of per-task KV-cache hit rate (paired Wilcoxon $p = 0.0289$); (b) weighted uncached prefill rate ($1 - R_{\text{cache}}$), showing a $2.42\times$ reduction in uncached prefill for \texttt{git-harness} (95\% cluster bootstrap CI on cache gain: $[+1.92, +5.42]\,\mathrm{pp}$).}
+\caption{\textbf{KV-cache efficiency across 89 Terminal-Bench v2.1 tasks.} (a) Empirical CDF of per-task KV-cache hit rate (median $88.72\%$ vs.\ $87.39\%$ for Pi, paired Wilcoxon $p = 0.525$); (b) weighted uncached prefill rate ($1 - R_{\text{cache}}$), $5.92\%$ for git-harness vs.\ $6.29\%$ for Pi.}
 \label{fig:kvcache}
 \end{figure}
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_cost_overhead.pdf}
-\caption{\textbf{Cost parity and Git overhead across 89 tasks.} (a) Paired estimated API cost under 10:1 cache pricing (median $\$0.16$ vs.\ $\$0.14$); (b) empirical CDF of Git checkpoint overhead (\% wall time), with median $0.18\%$ and mean $0.59\%$.}
+\caption{\textbf{Cost and Git overhead across 89 tasks.} (a) Paired estimated API cost under 10:1 cache pricing (mean $\$0.238$ vs.\ $\$0.282$, total $\$21.16$ vs.\ $\$25.14$); (b) empirical CDF of Git checkpoint overhead (\% wall time), with median $0.55\%$ and mean $1.25\%$.}
 \label{fig:cost}
 \end{figure}
 
 Three patterns stand out in Table~\ref{tab:tb21main}.
-First, git-harness solves $72/89$ ($80.9\%$) tasks compared to Pi's $76/89$ ($85.4\%$) with zero harness crashes; the $-4.5\,\mathrm{pp}$ difference is not statistically distinguishable at $n = 89$ (McNemar exact $p = 0.455$). However, git-harness has a longer median duration ($124.9\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$) and higher mean cost ($\$0.519$ vs.\ $\$0.282$) because of heavy-tail runs exceeding $100$ steps.
-Second, git-harness achieves a statistically significant KV-cache advantage: per-task hit rate improves by $+1.45\,\mathrm{pp}$ on average (Wilcoxon $p = 0.029$), and weighted across all input tokens, uncached prefill drops by $2.42\times$ ($97.4\%$ vs.\ $93.7\%$ hit rate, 95\% cluster bootstrap CI $[+1.92, +5.42]\,\mathrm{pp}$).
-Third, Git checkpointing adds only $0.18\%$ median wall time ($0.59\%$ mean), and all $89/89$ trials export valid bundles ($62.9\,\mathrm{KB}$ median) even when containers time out.
+First, git-harness solves $79/89$ ($88.8\%$) tasks compared to Pi's $76/89$ ($85.4\%$) with zero harness crashes and only one timeout ($+3.4\,\mathrm{pp}$, McNemar exact $p = 0.549$, $7$ vs.\ $4$ discordant pairs).
+Second, with eager Turn-0 subagents disabled and the persistent \texttt{python\_repl} enabled (used in $19/89$ tasks, $82$ calls), git-harness is faster than Pi on both median ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$) and mean ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) duration, and cuts total estimated API spend by $15.8\%$ ($\$21.16$ vs.\ $\$25.14$; mean $\$0.238$ vs.\ $\$0.282$).
+Third, KV-cache hit rates remain slightly above Pi ($88.72\%$ vs.\ $87.39\%$ median; $94.08\%$ vs.\ $93.71\%$ weighted), Git checkpointing adds only $0.55\%$ median wall time, and all $89/89$ trials export valid bundles ($42.5\,\mathrm{KB}$ median) even across timeouts.
 
 \subsection{RQ2: Single-seed component ablation (15 feature-active tasks)}
 \label{sec:rq2}
@@ -505,7 +506,7 @@ Terminal-Bench~\citep{merrill2026terminalbench} provides realistic containerized
 
 Several methodological constraints bound the claims in this report:
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Single-seed evaluation ($k = 1$) and small ablation slices ($n = 15$):} All Terminal-Bench v2.1 runs use $k = 1$. On the 89-task sweep, the $-4.5\,\mathrm{pp}$ gap between git-harness and Pi is underpowered ($16$ discordant pairs) and does not prove equivalence; on the $n = 15$ RQ2 and RQ3 slices, $1$ task equals $6.7\,\mathrm{pp}$, and single-run timeouts drive large mean-duration shifts. Multi-seed ($k \ge 3$) runs are needed for tight accuracy confidence intervals.
+  \item \textbf{Single-seed evaluation ($k = 1$) and small ablation slices ($n = 15$):} All Terminal-Bench v2.1 runs use $k = 1$. On the 89-task sweep, the $+3.4\,\mathrm{pp}$ gap between git-harness and Pi is underpowered ($11$ discordant pairs, $p = 0.549$) and does not establish statistical superiority; on the $n = 15$ RQ2 and RQ3 slices, $1$ task equals $6.7\,\mathrm{pp}$, and single-run timeouts drive large mean-duration shifts. Multi-seed ($k \ge 3$) runs are needed for tight accuracy confidence intervals.
   \item \textbf{Iterative development on Terminal-Bench v2.1 and configuration selection:} Wire-protocol bugs (Lesson~4) were discovered and fixed by inspecting Terminal-Bench v2.1 failures, and the Git-core configuration (subagents off) used in RQ3 was selected after observing the RQ2 eager-subagent overhead on the same 15 tasks. Evaluating the frozen configuration on an untouched held-out benchmark (e.g., SWE-bench Verified or held-out CLI tasks) remains important future work.
   \item \textbf{Single-endpoint RQ1 sweep and inferred Anthropic pricing:} The 89-task sweep used a single OpenAI-compatible reasoning endpoint, so end-to-end duration and mean-cost gaps reflect that model's interaction with each harness. In RQ3, Anthropic dollar estimates rely on effective unit rates solved from Claude Code's cumulative usage ledger (yielding $\$0.20$/1M cache-read across both Opus 5.5 and Fable 5.2) rather than a published official rate card; absolute dollar figures would shift proportionally if list rates differ.
   \item \textbf{Unbenchmarked memory/skill promotion gates:} While Layer~4's deterministic anti-secret and provenance promotion gates are covered by unit tests, we did not run an adversarial cross-session memory-poisoning benchmark in this study.
@@ -518,9 +519,9 @@ Several methodological constraints bound the claims in this report:
 % ======================================================================
 
 Treating Git as a first-class runtime substrate collapses five fragmented agent-harness subsystems into a single, zero-dependency, content-addressed architecture.
-On the 89-task Terminal-Bench v2.1 sweep and scaling microbenchmarks, git-harness shows that atomic shadow-index commits, first-parent append-only projection, blob offloading, stuck-loop guardrails, and Git bundle forensics deliver statistically significant KV-cache gains ($97.4\%$ weighted hit rate, $2.42\times$ lower uncached prefill), sub-percent Git plumbing overhead ($0.18\%$ median), and $100\%$ bundle survival, at $4.5\,\mathrm{pp}$ lower Pass@1 ($p = 0.455$) and longer median runtime than Pi.
+On the 89-task Terminal-Bench v2.1 sweep and scaling microbenchmarks, git-harness shows that atomic shadow-index commits, first-parent append-only projection, blob offloading, stuck-loop guardrails, a persistent Python REPL, and Git bundle forensics deliver $79/89$ ($88.8\%$) Pass@1 vs.\ Pi's $76/89$ ($85.4\%$, $p = 0.549$), lower mean runtime ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) and mean cost ($\$0.238$ vs.\ $\$0.282$), sub-percent median Git overhead ($0.55\%$), and $100\%$ bundle survival.
 Across 240 cross-harness matrix trials spanning four frontier models and five harnesses, git-harness achieves competitive accuracy within $1.33\times$ of the cheapest harness per passed task while highlighting three practical lessons: eager Turn-0 subagent delegation can hurt both accuracy and cost, output/thinking tokens and timeout tail-risk govern Anthropic API spend, and wire-protocol bugs can quietly degrade fixed-model trajectories unless portable forensics make them inspectable.
-Looking ahead, pairing git-harness's Git substrate with escalation-triggered subagents, a persistent Python REPL inspired by Prime Agent, and held-out multi-seed evaluation offers a clear path toward fast, auditable coding harnesses.
+Looking ahead, pairing git-harness's Git substrate with escalation-triggered subagents and held-out multi-seed evaluation offers a clear path toward fast, auditable coding harnesses.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
