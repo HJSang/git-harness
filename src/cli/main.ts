@@ -26,7 +26,9 @@ import {
   createAdapterFromModelsConfig,
   createApprovalHook,
   createCoreTools,
+  createPythonReplTool,
   createStuckLoopHook,
+  createWorkspaceDiffHook,
   findModelsConfigPath,
   loadModelsConfig,
   type ModelAdapter,
@@ -235,6 +237,11 @@ export async function runCli(argv: string[]): Promise<void> {
   let parallelToolCalls = true;
   let enableSubagents = true;
   let enableStuckHook = true;
+  let enableWorkspaceDiffHook = true;
+  let enablePythonRepl = false;
+  let stepTimeoutSec: number | undefined = process.env.HARNESS_STEP_TIMEOUT_SEC
+    ? Number(process.env.HARNESS_STEP_TIMEOUT_SEC)
+    : undefined;
   const mcpCommands: string[] = [];
   const positional: string[] = [];
 
@@ -272,6 +279,9 @@ export async function runCli(argv: string[]): Promise<void> {
     } else if (arg === "--no-parallel-tools") parallelToolCalls = false;
     else if (arg === "--no-subagents") enableSubagents = false;
     else if (arg === "--no-stuck-hook") enableStuckHook = false;
+    else if (arg === "--no-workspace-diff-hook") enableWorkspaceDiffHook = false;
+    else if (arg === "--python-repl") enablePythonRepl = true;
+    else if (arg === "--step-timeout-sec" && argv[i + 1]) stepTimeoutSec = Number(argv[++i]!);
     else if (arg === "--mcp" && argv[i + 1]) mcpCommands.push(argv[++i]!);
     else positional.push(arg);
   }
@@ -449,6 +459,7 @@ export async function runCli(argv: string[]): Promise<void> {
   const mcpClients: McpStdioClient[] = [];
   let activeRl: readline.Interface | null = null;
   let streamedInCurrentStep = false;
+  let pythonReplHandle: ReturnType<typeof createPythonReplTool> | null = null;
 
   try {
     recallIndex.rebuild();
@@ -484,6 +495,8 @@ export async function runCli(argv: string[]): Promise<void> {
       mcpTools.push(...loaded);
     }
 
+    pythonReplHandle = enablePythonRepl ? createPythonReplTool({ cwd: gitStore.repoRoot }) : null;
+
     const hooks: RuntimeHook[] = [
       createPinnedMemoryHook(memory),
       createSkillCatalogHook(skills),
@@ -496,6 +509,7 @@ export async function runCli(argv: string[]): Promise<void> {
             }),
           ]
         : []),
+      ...(enableWorkspaceDiffHook ? [createWorkspaceDiffHook({ sessions })] : []),
     ];
 
     const exportBundleAtomic = () => {
@@ -545,8 +559,10 @@ export async function runCli(argv: string[]): Promise<void> {
           profileLogPath: profilePath,
           parallelToolCalls,
           stream: enableStream && subcmd !== "rpc",
+          stepTimeoutMs: stepTimeoutSec && stepTimeoutSec > 0 ? stepTimeoutSec * 1000 : undefined,
           tools: [
             ...coreTools,
+            ...(pythonReplHandle ? [pythonReplHandle.tool] : []),
             createHistoryTool(sessions),
             createRecallTool(recallIndex, memory),
             ...(enableSubagents
@@ -769,6 +785,7 @@ export async function runCli(argv: string[]): Promise<void> {
       rl.close();
     }
   } finally {
+    pythonReplHandle?.close();
     for (const client of mcpClients) {
       await client.close();
     }

@@ -113,6 +113,15 @@ export interface PostToolContext {
   maxSteps?: number;
 }
 
+export interface PreFinishContext {
+  sessionRef: string;
+  assistantText: string;
+  step: number;
+  maxSteps: number;
+  initialCommitSha: Sha | null;
+  latestCommitSha: Sha | null;
+}
+
 export interface PostTurnContext {
   sessionRef: string;
   commitSha: Sha;
@@ -129,6 +138,11 @@ export interface RuntimeHook {
   preTurn?(ctx: PreTurnContext): Promise<void> | void;
   preTool?(ctx: PreToolContext): Promise<PreToolDecision> | PreToolDecision;
   postTool?(ctx: PostToolContext): Promise<ToolResult | void> | ToolResult | void;
+  /**
+   * Optional pre-exit check invoked when the model finishes with no tool calls.
+   * Returning a non-empty string injects it as a user follow-up message and continues the turn.
+   */
+  preFinish?(ctx: PreFinishContext): Promise<string | void> | string | void;
   postTurn?(ctx: PostTurnContext): Promise<void> | void;
 }
 
@@ -193,6 +207,8 @@ export interface RunTurnInput {
    * so the caller receives a complete handoff instead of pre-tool narration (default: true).
    */
   synthesizeOnMaxSteps?: boolean;
+  /** Optional per-step LLM wall-clock timeout in milliseconds (overrides runtime default; 0 disables). */
+  stepTimeoutMs?: number;
   signal?: AbortSignal;
 }
 

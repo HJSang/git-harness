@@ -210,3 +210,55 @@ export function createApprovalHook(options: ApprovalHookOptions): RuntimeHook {
     },
   };
 }
+
+export interface WorkspaceDiffHookOptions {
+  sessions: SessionStore;
+  /** Regex patterns matching stray/temporary files introduced during the turn. */
+  strayPatterns?: RegExp[];
+}
+
+const DEFAULT_STRAY_FILE_PATTERNS: RegExp[] = [
+  /\.tmp$/i,
+  /\.bak$/i,
+  /\.orig$/i,
+  /\.pyc$/i,
+  /(^|\/)__pycache__\//,
+  /(^|\/)\.DS_Store$/,
+  /(^|\/)(tmp|debug|scratch)_[^/]+$/i,
+];
+
+/**
+ * Git-native pre-exit workspace audit hook.
+ * Compares the initial and latest shadow-index workspace trees via `SessionStore.diffCommits`
+ * and warns the agent once before exiting if stray temporary files were left behind.
+ */
+export function createWorkspaceDiffHook(options: WorkspaceDiffHookOptions): RuntimeHook {
+  const patterns = options.strayPatterns ?? DEFAULT_STRAY_FILE_PATTERNS;
+  let warnedThisTurn = false;
+
+  return {
+    name: "workspace-diff-audit",
+    preTurn() {
+      warnedThisTurn = false;
+    },
+    preFinish(ctx) {
+      if (warnedThisTurn) return;
+      if (!ctx.initialCommitSha || !ctx.latestCommitSha || ctx.initialCommitSha === ctx.latestCommitSha) {
+        return;
+      }
+      let diff: { added: string[]; modified: string[]; deleted: string[] };
+      try {
+        diff = options.sessions.diffCommits(ctx.initialCommitSha, ctx.latestCommitSha);
+      } catch {
+        return;
+      }
+      const stray = diff.added.filter((p) => patterns.some((re) => re.test(p)));
+      if (stray.length === 0) return;
+
+      warnedThisTurn = true;
+      const preview = stray.slice(0, 12).join(", ");
+      const extra = stray.length > 12 ? ` (+${stray.length - 12} more)` : "";
+      return `[Harness Workspace Audit: Detected ${stray.length} newly added temporary/stray file(s) in the workspace since Turn 0: ${preview}${extra}. Remove any unintended artifacts before completing, or confirm they are required.]`;
+    },
+  };
+}

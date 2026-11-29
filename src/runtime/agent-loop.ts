@@ -85,6 +85,8 @@ export interface AgentRuntimeOptions {
    * so callers receive a complete handoff instead of pre-tool narration (default: true).
    */
   synthesizeOnMaxSteps?: boolean;
+  /** Optional per-step LLM wall-clock timeout in milliseconds (0 disables; default: 0). */
+  stepTimeoutMs?: number;
 }
 
 function mergeUsage(acc: ModelUsage, next?: ModelUsage): ModelUsage {
@@ -119,6 +121,7 @@ export class AgentRuntime {
   private readonly parallelToolCalls: boolean;
   private readonly stream: boolean;
   private readonly synthesizeOnMaxSteps: boolean;
+  private readonly defaultStepTimeoutMs: number;
 
   constructor(options: AgentRuntimeOptions) {
     this.sessions = options.sessions;
@@ -141,6 +144,7 @@ export class AgentRuntime {
     this.parallelToolCalls = options.parallelToolCalls ?? true;
     this.stream = options.stream ?? false;
     this.synthesizeOnMaxSteps = options.synthesizeOnMaxSteps ?? true;
+    this.defaultStepTimeoutMs = options.stepTimeoutMs ?? 0;
 
     for (const tool of options.tools ??
       createCoreTools({
@@ -260,6 +264,9 @@ export class AgentRuntime {
     let pendingMayMutate = false;
     let completedNormally = false;
     let maxTokensContinuations = 0;
+    let stepTimeouts = 0;
+    const stepTimeoutMs = input.stepTimeoutMs ?? this.defaultStepTimeoutMs;
+    const initialCommitSha = this.sessions.logFirstParent(input.sessionRef, 1)[0]?.sha ?? null;
     const MAX_INLINE_IMAGES_PER_WINDOW = 4;
     let inlineImagesInWindow = workingMessages.reduce((n, m) => n + (m.images?.length ?? 0), 0);
     const shouldSynthesizeOnMaxSteps = input.synthesizeOnMaxSteps ?? this.synthesizeOnMaxSteps;
@@ -271,20 +278,60 @@ export class AgentRuntime {
 
       const shouldStream = input.stream ?? this.stream;
       const modelStart = performance.now();
-      const response = await this.model.complete({
-        messages: workingMessages,
-        tools: toolSchemas,
-        signal: input.signal,
-        onDelta: shouldStream
-          ? (delta) => {
-              this.emit(
-                delta.type === "thinking"
-                  ? { type: "thinking_delta", step: steps, text: delta.text }
-                  : { type: "text_delta", step: steps, text: delta.text },
-              );
-            }
-          : undefined,
-      });
+      let stepAbort: AbortController | undefined;
+      let stepTimer: ReturnType<typeof setTimeout> | undefined;
+      let timedOutByWatchdog = false;
+      const onParentAbort = () => stepAbort?.abort();
+      if (stepTimeoutMs > 0) {
+        stepAbort = new AbortController();
+        if (input.signal?.aborted) {
+          stepAbort.abort();
+        } else {
+          input.signal?.addEventListener("abort", onParentAbort, { once: true });
+          stepTimer = setTimeout(() => {
+            timedOutByWatchdog = true;
+            stepAbort?.abort();
+          }, stepTimeoutMs);
+        }
+      }
+
+      let response: Awaited<ReturnType<ModelAdapter["complete"]>>;
+      try {
+        response = await this.model.complete({
+          messages: workingMessages,
+          tools: toolSchemas,
+          signal: stepAbort ? stepAbort.signal : input.signal,
+          onDelta: shouldStream
+            ? (delta) => {
+                this.emit(
+                  delta.type === "thinking"
+                    ? { type: "thinking_delta", step: steps, text: delta.text }
+                    : { type: "text_delta", step: steps, text: delta.text },
+                );
+              }
+            : undefined,
+        });
+      } catch (err) {
+        if (timedOutByWatchdog && !input.signal?.aborted && stepTimeouts < 2 && steps < maxSteps) {
+          stepTimeouts++;
+          const sec = Math.max(1, Math.round(stepTimeoutMs / 1000));
+          const noticeMsg: Message = {
+            role: "user",
+            content: `[Harness Step-Watchdog Notice: Your previous response exceeded the ${sec}s per-step time limit without completing. Keep reasoning concise and immediately emit a focused tool call or your final verified answer.]`,
+          };
+          workingMessages.push(noticeMsg);
+          const noticeEv: TurnEvent = { type: "message", message: noticeMsg };
+          allTurnEvents.push(noticeEv);
+          pendingEvents.push(noticeEv);
+          continue;
+        }
+        throw err;
+      } finally {
+        if (stepTimer) clearTimeout(stepTimer);
+        if (stepAbort && input.signal) {
+          input.signal.removeEventListener("abort", onParentAbort);
+        }
+      }
       const modelLatencyMs = performance.now() - modelStart;
 
       totalUsage = mergeUsage(totalUsage, response.usage);
@@ -651,6 +698,30 @@ export class AgentRuntime {
       }
 
       if (response.toolCalls.length === 0) {
+        // Give registered preFinish hooks (e.g., Git workspace diff audit) a chance to request cleanup before exiting.
+        if (steps < maxSteps && !input.signal?.aborted) {
+          const finishNotices: string[] = [];
+          for (const hook of this.hooks) {
+            if (!hook.preFinish) continue;
+            const note = await hook.preFinish({
+              sessionRef: input.sessionRef,
+              assistantText: finalAssistantText,
+              step: steps,
+              maxSteps,
+              initialCommitSha,
+              latestCommitSha: lastCommitSha,
+            });
+            if (note && note.trim()) finishNotices.push(note.trim());
+          }
+          if (finishNotices.length > 0) {
+            const auditMsg: Message = { role: "user", content: finishNotices.join("\n\n") };
+            workingMessages.push(auditMsg);
+            const auditEv: TurnEvent = { type: "message", message: auditMsg };
+            allTurnEvents.push(auditEv);
+            pendingEvents.push(auditEv);
+            continue;
+          }
+        }
         completedNormally = true;
         break;
       }

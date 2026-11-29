@@ -7,6 +7,7 @@ export type {
   ModelUsage,
   PostToolContext,
   PostTurnContext,
+  PreFinishContext,
   PreToolContext,
   PreToolDecision,
   PreTurnContext,
@@ -50,7 +51,14 @@ export { AgentRuntime, DEFAULT_SYSTEM_PROMPT, type AgentRuntimeOptions } from ".
 export {
   createApprovalHook,
   createStuckLoopHook,
+  createWorkspaceDiffHook,
   type ApprovalDecision,
   type ApprovalHookOptions,
   type StuckLoopHookOptions,
+  type WorkspaceDiffHookOptions,
 } from "./hooks.ts";
+export {
+  createPythonReplTool,
+  type PythonReplToolHandle,
+  type PythonReplToolOptions,
+} from "./python-repl-tool.ts";
