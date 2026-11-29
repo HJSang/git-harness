@@ -40,6 +40,9 @@ class GitHarnessAgent(BaseInstalledAgent):
         time_budget_sec: int | None = None,
         disable_subagents: bool = False,
         disable_stuck_hook: bool = False,
+        disable_workspace_diff_hook: bool = False,
+        enable_python_repl: bool = False,
+        step_timeout_sec: int | None = None,
         *args,
         **kwargs,
     ):
@@ -57,6 +60,9 @@ class GitHarnessAgent(BaseInstalledAgent):
         self._time_budget_sec = int(time_budget_sec) if time_budget_sec is not None else None
         self._disable_subagents = str(disable_subagents).lower() in ("1", "true", "yes")
         self._disable_stuck_hook = str(disable_stuck_hook).lower() in ("1", "true", "yes")
+        self._disable_workspace_diff_hook = str(disable_workspace_diff_hook).lower() in ("1", "true", "yes")
+        self._enable_python_repl = str(enable_python_repl).lower() in ("1", "true", "yes")
+        self._step_timeout_sec = int(step_timeout_sec) if step_timeout_sec is not None else None
 
     @staticmethod
     def name() -> str:
@@ -117,6 +123,12 @@ class GitHarnessAgent(BaseInstalledAgent):
             extra_flags.append("--no-subagents")
         if self._disable_stuck_hook:
             extra_flags.append("--no-stuck-hook")
+        if self._disable_workspace_diff_hook:
+            extra_flags.append("--no-workspace-diff-hook")
+        if self._enable_python_repl:
+            extra_flags.append("--python-repl")
+        if self._step_timeout_sec is not None:
+            extra_flags.append(f"--step-timeout-sec {self._step_timeout_sec}")
         extra_flags_str = " ".join(extra_flags)
 
         # Use fast local detached GIT_DIR at /tmp/harness.git (zero pollution in /app),
