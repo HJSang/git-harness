@@ -15,6 +15,7 @@
 \hypersetup{
   colorlinks=true,
   breaklinks=true,
+  hypertexnames=false,
   linkcolor=blue!60!black,
   citecolor=blue!60!black,
   urlcolor=blue!60!black
@@ -24,7 +25,7 @@
 \newcommand{\code}[1]{\nolinkurl{#1}}
 
 \newtheorem{proposition}{Proposition}
-\newtheorem{invariant}{Invariant}
+\newtheorem{lesson}{Lesson}
 
 \definecolor{codebg}{HTML}{F4F5F6}
 \lstset{
@@ -58,9 +59,9 @@ Production coding agent harnesses routinely reinvent five disconnected subsets o
 Because these subsystems live in separate logs and mutable directories, rewinding files desynchronizes conversation history, rewriting earlier prompt prefixes invalidates KV-caches, and failed runs vanish without forensic traces.
 We present \textbf{\texttt{git-harness}}, an open-source, zero-dependency coding agent harness built directly on Git's native content-addressed object model and plumbing.
 Every turn, workspace snapshot, offloaded tool artifact, and subagent branch is stored as an immutable Git object under isolated \texttt{refs/harness/*} refs without touching the host repository.
-This unified substrate delivers atomic conversation-and-code rewind, guaranteed KV-cache prefix stability, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
-On the full Terminal-Bench sweep, \texttt{git-harness} is highly efficient: it adds only $0.18\%$ median Git overhead, cuts uncached prefill by $2.42\times$ over \texttt{pi}, and preserves $100\%$ forensic bundle survival across timeouts.
-Across a multi-model, five-harness evaluation, \texttt{git-harness} matches or outperforms production baselines in cost-per-pass while showing that output and thinking tokens drive over $95\%$ of Anthropic API cost variance.
+This unified substrate provides atomic conversation-and-code rewind, append-only prompt prefixes, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
+On the full Terminal-Bench sweep, Git checkpointing is efficient: it adds only $0.18\%$ median wall-time overhead, \texttt{git-harness} cuts uncached prefill by $2.42\times$ over \texttt{pi}, and every trial exports a valid forensic bundle across timeouts.
+Across a 240-trial, four-model evaluation spanning five harnesses (plus 31 post-fix validation trials), \texttt{git-harness} achieves competitive accuracy within $1.3\times$ of the cheapest harness per passed task while exposing harness-specific failure modes and cost drivers.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -107,9 +108,9 @@ Unlike Prime Agent~\citep{karten2026primeagent}, which pairs an expressive Pytho
 Every run also exports per-step \texttt{profile.jsonl} telemetry alongside \texttt{session.bundle}, separating harness bugs from model capability limits~\citep{sghaier2026dontblame,zhang2026disclose}.
 
 We evaluate \texttt{git-harness} from repository microbenchmarks through full containerized sweeps and cross-harness studies.
-On the full 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, \texttt{git-harness} is fast and cache-efficient: shadow-index checkpointing adds $0.18\%$ median wall time, weighted KV-cache hit rate reaches $97.4\%$ ($2.42\times$ lower uncached prefill than \texttt{pi}, Wilcoxon $p = 0.029$), and $100\%$ of trials export valid forensic bundles with zero harness crashes.
-A four-arm live causal ablation confirms that \texttt{blob://} offloading and stuck-loop guardrails prevent container timeouts while exposing a subagent over-delegation tax that cuts median cost by $55\%$ when removed from Turn~0.
-Across 271 trials spanning four frontier models and five production harnesses, \texttt{git-harness} matches or outperforms established baselines in cost-per-pass and shows that output and thinking tokens govern Anthropic API cost.
+On the full 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, Git checkpointing is fast and cache-efficient: shadow-index commits add $0.18\%$ median wall time, weighted KV-cache hit rate reaches $97.4\%$ ($2.42\times$ lower uncached prefill than \texttt{pi}, Wilcoxon $p = 0.029$), and all 89 trials export valid forensic bundles with zero harness crashes.
+A single-seed four-arm ablation on 15 feature-active tasks examines \texttt{blob://} offloading, stuck-loop guardrails, and a subagent over-delegation tax that cuts median cost by $55\%$ when removed from Turn~0.
+Across 240 matrix trials spanning four frontier models and five production harnesses (four per model, plus 31 post-fix validation trials), \texttt{git-harness} achieves competitive accuracy within $1.3\times$ of the cheapest harness per pass and surfaces distinct harness-level failure fingerprints.
 
 % ======================================================================
 \section{\texttt{git-harness} Architecture}
@@ -117,7 +118,7 @@ Across 271 trials spanning four frontier models and five production harnesses, \
 % ======================================================================
 
 We next describe the \texttt{git-harness} architecture (Figure~\ref{fig:architecture}).
-We cover the six-layer structure and L0--L3 state hierarchy (\S\ref{sec:arch-overview}--\ref{sec:state-hierarchy}), shadow-index plumbing and \texttt{--first-parent} KV-cache invariance (\S\ref{sec:git-core}), wave-parallel tools, \texttt{blob://} offloading, and Git-native subagents (\S\ref{sec:runtime-orch}), exact retrieval of compacted history with gated memory and skills (\S\ref{sec:knowledge}), and four operational runtime invariants (\S\ref{sec:invariants}).
+We cover the six-layer structure and L0--L3 state hierarchy (\S\ref{sec:arch-overview}--\ref{sec:state-hierarchy}), shadow-index plumbing and \texttt{--first-parent} projection (\S\ref{sec:git-core}), wave-parallel tools, \texttt{blob://} offloading, and Git-native subagents (\S\ref{sec:runtime-orch}), exact retrieval of compacted history with gated memory and skills (\S\ref{sec:knowledge}), and four operational engineering lessons (\S\ref{sec:invariants}).
 
 \begin{figure}[!t]
 \centering
@@ -141,7 +142,7 @@ Figure~\ref{fig:state-hierarchy} maps \texttt{git-harness}'s external state acro
   \item \textbf{L0 (Model Weights):} Fixed at inference. Because commit trailers record model-agnostic conversation events, adapters (OpenAI-compatible, Anthropic, local vLLM/SGLang) can be swapped mid-session without migrating state.
   \item \textbf{L1 (Active Context):} A deterministic projection of \code{refs/harness/sessions/<id>} generated solely by walking \texttt{--first-parent} back to the newest \texttt{compact} anchor.
   \item \textbf{L2 (Ephemeral Working State):} Offloaded oversized tool outputs stored as immutable Git blobs (\texttt{blob://<sha>}), linked \texttt{git worktree} directories, and active subagent branches (\code{refs/harness/agents/*}). Values enter L1 only when explicitly read or summarized.
-  \item \textbf{L3 (Durable Git Object DAG):} Co-atomic turn commits, archived and abandoned branches (\code{refs/harness/{archive,abandoned}/*}), persistent memory (\code{refs/harness/memory}), versioned skills (\code{refs/harness/skills}), Git review notes (\code{refs/notes/harness/reviews}), and a disposable SQLite FTS5 index rebuildable deterministically from Git objects.
+  \item \textbf{L3 (Durable Git Object DAG):} Co-atomic turn commits, archived and abandoned branches (\code{refs/harness/archive/*}, \code{refs/harness/abandoned/*}), persistent memory (\code{refs/harness/memory}), versioned skills (\code{refs/harness/skills}), Git review notes (\code{refs/notes/harness/reviews}), and a disposable SQLite FTS5 index rebuildable deterministically from Git objects.
 \end{itemize}
 
 \begin{figure}[!t]
@@ -165,12 +166,12 @@ On read-only steps (\texttt{read}, \texttt{recall}, non-mutating \texttt{history
 Every turn commit on \code{refs/harness/sessions/<id>} stores a tree containing \texttt{turn/events.jsonl}, \texttt{turn/state.json}, \texttt{workspace/} (the exact post-step working tree), and \texttt{summary.md} (on \texttt{compact} and \texttt{subagent-merge} commits), annotated with structured Git trailers (\texttt{Harness-Kind}, \texttt{Agent-Id}, \texttt{Model}, \texttt{Tokens-In}, \texttt{Tokens-Out}, \texttt{Cache-Read}, \texttt{Workspace-Tree}).
 Because conversation and files share one immutable commit, \texttt{history(\{action:"rewind", targetSha\})} atomically restores both while preserving the abandoned branch under \code{refs/harness/abandoned/*}.
 
-\begin{proposition}[First-Parent KV-Cache Prefix Invariance]
-Let $H_t$ be the tip of \code{refs/harness/sessions/<id>} after step $t$, and let $\Pi(H_t)$ be the message list produced by walking \texttt{git} \texttt{rev-list} \texttt{--first-parent} from $H_t$ back to the nearest \texttt{Harness-Kind: compact} ancestor (or root). For every non-compacting step $t \to t+1$, including steps that spawn, squash-merge, or drop arbitrary subagents via \texttt{parent2}, $\Pi(H_t)$ is a byte-identical prefix of $\Pi(H_{t+1})$.
+\begin{proposition}[First-Parent Append-Only Prompt Prefix]
+Let $H_t$ be the tip of \code{refs/harness/sessions/<id>} after step $t$, and let $\Pi(H_t)$ be the serialized message list produced by deterministically walking \texttt{git} \texttt{rev-list} \texttt{--first-parent} from $H_t$ back to the nearest \texttt{Harness-Kind: compact} ancestor (or root). Assume (i) deterministic serialization of committed turn events, (ii) a fixed system prompt and tool schema between compactions, and (iii) immutable \texttt{blob://} offload previews fixed at commit time. Then for every forward non-compacting step $t \to t+1$ (excluding explicit \texttt{history rewind}, which intentionally resets the tip), including steps that spawn, squash-merge, or drop arbitrary subagents via \texttt{parent2}, $\Pi(H_t)$ is a byte-identical prefix of $\Pi(H_{t+1})$.
 \end{proposition}
 
 \begin{proof}[Proof Sketch]
-Turn commits set \texttt{parent1} $= H_t$ and append only new events; \texttt{subagent-merge} commits set \texttt{parent1} $= H_t$ and \texttt{parent2} $= S_{\text{tip}}$. Because $\Pi$ traverses only \texttt{parent1} and existing Git commits are immutable, earlier serialized messages never change, guaranteeing maximal prefix reuse on inference engines supporting KV-cache prefix caching.
+Forward turn commits set \texttt{parent1} $= H_t$ and append only new events; \texttt{subagent-merge} commits set \texttt{parent1} $= H_t$ and \texttt{parent2} $= S_{\text{tip}}$. Because $\Pi$ traverses only \texttt{parent1}, committed Git objects are immutable, and the system prompt, tool schema, and offload previews remain fixed, earlier serialized messages never change. Actual provider cache hits still depend on server-side TTL and cache eviction, which lie outside the harness.
 \end{proof}
 
 \subsection{Wave-parallel runtime, \texttt{blob://} offloading, and subagent orchestration}
@@ -195,27 +196,27 @@ Persistent project memory (\code{refs/harness/memory}) and versioned skills (\co
 Every proposed update passes deterministic pre-commit promotion gates (rejecting leaked API keys, private keys, malformed frontmatter, or oversized files) and records \texttt{parent2} provenance back to the originating session commit, directly mitigating memory poisoning and contaminated skill persistence~\citep{karten2026primeagent}.
 Exact retrieval of compacted history (\emph{cold recall}) is served by \texttt{RecallIndex}, a disposable SQLite FTS5 index over all harness refs that can be wiped and deterministically rebuilt from Git objects at any time.
 
-\subsection{Long-horizon runtime and wire-protocol invariants}
+\subsection{Operational lessons for long-horizon runs}
 \label{sec:invariants}
-Running \texttt{git-harness} across hundreds of long-horizon tasks surfaced four operational invariants enforced directly across Layers~1--5:
+Running \texttt{git-harness} across hundreds of long-horizon tasks surfaced four engineering lessons enforced across Layers~1--5:
 
-\begin{invariant}[Graceful Synthesis Handoff on \texttt{maxSteps}]
-Action step budgets must be decoupled from final handoff synthesis. When an agent or subagent reaches \texttt{steps == maxSteps} mid-tool-loop, hard-stopping leaves \texttt{assistantText} containing pre-tool narration while discarding verified findings. \texttt{git-harness} executes one final tool-disabled (\texttt{tools=[]}) synthesis call, commits it to the branch, and reports \texttt{stopReason: "max\_steps"} explicitly to the caller.
-\end{invariant}
+\begin{lesson}[Graceful Synthesis Handoff on \texttt{maxSteps}]
+Action step budgets should be decoupled from final handoff synthesis. When an agent or subagent reaches \texttt{steps == maxSteps} mid-tool-loop, hard-stopping leaves \texttt{assistantText} containing pre-tool narration while discarding verified findings. \texttt{git-harness} executes one final tool-disabled (\texttt{tools=[]}) synthesis call, commits it to the branch, and reports \texttt{stopReason: "max\_steps"} explicitly to the caller.
+\end{lesson}
 
-\begin{invariant}[Lossless Cold-Storage Completeness]
-Archiving or rewinding removes a branch from hot \texttt{--first-parent} projection, never from cold search. \texttt{RecallIndex} indexes all refs under \code{refs/harness/{sessions,agents,archive,abandoned}/*} plus \code{refs/harness/memory}. Before every \texttt{recall} query, \texttt{ensureFresh()} compares an $O(|\text{refs}|)$ fingerprint of \texttt{(ref, sha)} tips and rebuilds only when any Git ref changed. Moreover, \texttt{history(\{action:"show", targetSha\})} makes every SHA or archive ref directly inspectable.
-\end{invariant}
+\begin{lesson}[Lossless Cold-Storage Completeness]
+Archiving or rewinding removes a branch from hot \texttt{--first-parent} projection, never from cold search. \texttt{RecallIndex} indexes all refs under \code{refs/harness/sessions/*}, \code{agents/*}, \code{archive/*}, \code{abandoned/*}, and \code{memory}. Before every \texttt{recall} query, \texttt{ensureFresh()} compares an $O(|\text{refs}|)$ fingerprint of \texttt{(ref, sha)} tips and rebuilds only when any Git ref changed. Moreover, \texttt{history(\{action:"show", targetSha\})} makes every SHA or archive ref directly inspectable.
+\end{lesson}
 
-\begin{invariant}[Monotonic Oscillation Guardrails \& Timeout Forensics]
-Sliding-window file-churn detectors silently stall once repeated edits saturate window size $W$ with $W \bmod k \neq 0$. \texttt{StuckLoopHook} pairs sliding-window density with a monotonic per-path edit counter ($c \bmod k = 0$) plus step-budget and optional wall-clock \texttt{timeBudgetMs} notices, gating subagent recovery advice on whether subagents are enabled. To preserve forensics on hard timeouts, \texttt{--bundle-out} atomically refreshes \texttt{session.bundle} on commit~1, every 10 commits, compaction, \texttt{SIGTERM}, and exit.
-\end{invariant}
+\begin{lesson}[Monotonic Oscillation Guardrails \& Timeout Forensics]
+A sliding-window file-churn detector that fires when a path's edit count hits a multiple of $k$ silently stalls once edits saturate window size $W$ with $W \bmod k \neq 0$ (for example, $W = 10$, $k = 3$ saturates at count $10$ and never hits $12$). \texttt{StuckLoopHook} pairs sliding-window density with a monotonic per-path edit counter ($c \bmod k = 0$) plus step-budget and optional wall-clock \texttt{timeBudgetMs} notices, gating subagent recovery advice on whether subagents are enabled. To preserve forensics on hard timeouts, \texttt{--bundle-out} atomically refreshes \texttt{session.bundle} on commit~1, every 10 commits, compaction, \texttt{SIGTERM}, and exit.
+\end{lesson}
 
-\begin{invariant}[Wire-Protocol Fidelity \& Prefix-Invariant Media Bounding]
+\begin{lesson}[Wire-Protocol Fidelity \& Prefix-Invariant Media Bounding]
 Interleaved reasoning models must receive prior \texttt{reasoning\_content} echoed on assistant messages so they do not re-derive state on every turn.
 Adaptive-thinking models require high streaming output budgets ($64\mathrm{K}$ auto-SSE on Anthropic), strict argument validation on \texttt{write} (never coercing truncated missing \texttt{content} to $0$-byte writes), continuation recovery on \texttt{stopReason="max\_tokens"}, and explicit \texttt{stop\_reason="refusal"} telemetry.
 Finally, capping inline multimodal images at $4$ per compaction window prevents decode throughput collapse without mutating earlier prompt prefixes.
-\end{invariant}
+\end{lesson}
 
 % ======================================================================
 \section{Evaluation}
@@ -225,9 +226,9 @@ Finally, capping inline multimodal images at $4$ per compaction window prevents 
 Our evaluation addresses four research questions derived directly from \texttt{git-harness}'s design:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{RQ1 (Overhead \& Prefix Economics):} Does native Git plumbing scale to large repositories at sub-percent overhead while delivering statistically significant KV-cache efficiency on real long-horizon tasks?
-  \item \textbf{RQ2 (Causal Component Attribution):} Which harness mechanisms (\texttt{blob://} offloading, \texttt{StuckLoopHook}, \texttt{subagent} delegation) causally improve accuracy, latency, and cost, and which introduce friction?
-  \item \textbf{RQ3 (Cross-Model $\times$ Cross-Harness Behavioral Diff \& Cache Economics):} How do five distinct harness architectures (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}, \texttt{claude-code}, \texttt{codex}) diverge in accuracy, Anthropic prompt-cache economics, tool usage, and failure fingerprints across four frontier models?
-  \item \textbf{RQ4 (Wire-Protocol Sensitivity \& Trajectory Forensics):} How much do wire-level safeguards matter quantitatively, and what do real unpacked \texttt{session.bundle} DAGs reveal?
+  \item \textbf{RQ2 (Single-Seed Component Ablation):} In single-seed ablations, how do \texttt{blob://} offloading, \texttt{StuckLoopHook}, and \texttt{subagent} delegation affect latency, cost, and timeouts?
+  \item \textbf{RQ3 (Cross-Model $\times$ Cross-Harness Behavioral Diff \& Cache Economics):} How do five distinct harness architectures (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}, \texttt{claude-code}, \texttt{codex}) diverge in accuracy, Anthropic prompt-cache economics, tool usage, and failure modes across four frontier models?
+  \item \textbf{RQ4 (Wire-Protocol Debugging Lessons \& Trajectory Forensics):} What failure modes did \texttt{session.bundle} forensics uncover during development, and what do unpacked DAG traces look like in practice?
 \end{itemize}
 
 Following recent agent-evaluation rigor standards~\citep{kapoor2026hal,zhu2025abc}, we report paired non-parametric significance tests (exact two-sided McNemar, paired Wilcoxon signed-rank), $10{,}000$-resample bootstrap confidence intervals, full failure taxonomies, and raw-log-verified API costs.
@@ -264,9 +265,9 @@ $20{,}000$ & $66.2\,\mathrm{ms}$ & $92.9\,\mathrm{ms}$ & $0.1\,\mathrm{ms}$ & $1
 \label{fig:scaling}
 \end{figure}
 
-\paragraph{Controlled P1 ablations (\texttt{npm run eval}).}
-Four deterministic P1 rubric ablations isolate each architectural mechanism from LLM decoding variance (Table~\ref{tab:p1}).
-All four pass with wide margins: active prompt size drops by $76.5\%$ against linear transcripts, multi-compaction KV-cache retention rises from $47.5\%$ (sliding window) to $91.0\%$, cold recall after three compactions jumps from $10\%$ to $100\%$, and subagent handoffs compress context to $3.0\%$ while retaining full \texttt{parent2} provenance.
+\paragraph{Constructed synthetic P1 ablations (\texttt{npm run eval}).}
+Four deterministic synthetic rubric scenarios isolate each architectural mechanism from LLM decoding variance (Table~\ref{tab:p1}).
+In these constructed unit scenarios, active prompt size drops by $76.5\%$ against unmasked linear transcripts, multi-compaction KV-cache retention rises from $47.5\%$ (an $8$-message sliding window) to $91.0\%$, cold recall after three compactions rises from $10\%$ (active context only) to $100\%$, and subagent handoffs compress context to $3.0\%$ while retaining full \texttt{parent2} provenance.
 
 \begin{table}[!t]
 \centering
@@ -313,7 +314,7 @@ Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $62.
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_kvcache.pdf}
-\caption{\textbf{KV-cache efficiency across 89 Terminal-Bench v2.1 tasks.} (a) Empirical CDF of per-task KV-cache hit rate (paired Wilcoxon $p = 0.0289$); (b) weighted uncached prefill rate ($1 - R_{\text{cache}}$), showing a $2.42\times$ reduction in uncached prefill for \texttt{git-harness} (95\% cluster bootstrap CI on cache gain: $[+1.92\%, +5.42\%]$).}
+\caption{\textbf{KV-cache efficiency across 89 Terminal-Bench v2.1 tasks.} (a) Empirical CDF of per-task KV-cache hit rate (paired Wilcoxon $p = 0.0289$); (b) weighted uncached prefill rate ($1 - R_{\text{cache}}$), showing a $2.42\times$ reduction in uncached prefill for \texttt{git-harness} (95\% cluster bootstrap CI on cache gain: $[+1.92, +5.42]\,\mathrm{pp}$).}
 \label{fig:kvcache}
 \end{figure}
 
@@ -326,18 +327,18 @@ Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $62.
 
 Three quantitative conclusions stand out:
 \begin{enumerate}[leftmargin=*,nosep]
-  \item \textbf{Accuracy parity with zero harness crashes:} \texttt{git-harness} reaches $72/89$ ($80.90\%$) Pass@1, statistically indistinguishable from \texttt{pi} ($76/89$, McNemar exact $p = 0.4545$), with zero harness crashes across all 89 containerized tasks.
-  \item \textbf{Statistically significant KV-cache advantage:} Per-task KV-cache hit rate beats \texttt{pi} by $+1.45\%$ mean (95\% bootstrap CI $[+0.04\%, +2.85\%]$, Wilcoxon $p = 0.0289$). Weighted across all input tokens, \texttt{git-harness} reaches $97.40\%$ vs.\ $93.71\%$ (95\% cluster bootstrap CI $[+1.92\%, +5.42\%]$), reducing the uncached prefill rate by \textbf{$2.42\times$} ($6.29\% \to 2.60\%$).
-  \item \textbf{Sub-percent overhead and $100\%$ bundle survival:} Git checkpointing adds only $0.176\%$ median ($0.585\%$ mean) wall time with $62.9\,\mathrm{KB}$ median bundle size and $89/89$ ($100\%$) forensic survival across timeouts. Median API cost matches \texttt{pi} ($\$0.161$ vs.\ $\$0.141$), while mean cost ($\$0.519$ vs.\ $\$0.282$) isolates heavy-tail $100\text{--}300$-step runs, motivating our component ablation next.
+  \item \textbf{Accuracy and end-to-end runtime:} \texttt{git-harness} reaches $72/89$ ($80.90\%$) Pass@1, $4.5\,\mathrm{pp}$ lower than \texttt{pi}'s $76/89$ ($85.39\%$), a difference that is not statistically distinguishable at $n = 89$ (McNemar exact $p = 0.455$, $6$ vs.\ $10$ discordant pairs), with zero harness crashes. However, median agent duration is $71\%$ longer ($124.9\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$) and mean API cost is $84\%$ higher ($\$0.519$ vs.\ $\$0.282$), driven by heavy-tail $100\text{--}300$-step runs.
+  \item \textbf{Statistically significant KV-cache advantage:} Per-task KV-cache hit rate exceeds \texttt{pi} by $+1.45\,\mathrm{pp}$ mean (95\% bootstrap CI $[+0.04, +2.85]\,\mathrm{pp}$, Wilcoxon $p = 0.0289$). Weighted across all input tokens, \texttt{git-harness} reaches $97.40\%$ vs.\ $93.71\%$ (95\% cluster bootstrap CI $[+1.92, +5.42]\,\mathrm{pp}$), reducing the uncached prefill rate by \textbf{$2.42\times$} ($6.29\% \to 2.60\%$).
+  \item \textbf{Sub-percent Git overhead and $100\%$ bundle survival:} Git checkpointing adds only $0.176\%$ median ($0.585\%$ mean) wall time with $62.9\,\mathrm{KB}$ median bundle size and $89/89$ ($100\%$) forensic survival across timeouts. Median API cost is close to \texttt{pi} ($\$0.161$ vs.\ $\$0.141$), while the mean-cost tail motivates the component ablation next.
 \end{enumerate}
 
-\subsection{RQ2: Live 4-arm causal component ablation (15 hard tasks)}
+\subsection{RQ2: Live 4-arm single-seed component ablation (15 feature-active tasks)}
 \label{sec:rq2}
-To establish causal attribution on real tasks rather than relying on correlations, we selected the top 15 feature-active tasks ($<950\,\mathrm{s}$ in the full sweep, objectively ranked by \texttt{subagent}, \texttt{blob://}, \texttt{history}, and \texttt{recall} counts) and toggled one mechanism off at a time under identical model, timeout, and sandbox settings: (1) \textbf{No \texttt{blob://} offload} (\texttt{--offload-bytes 0}), (2) \textbf{No \texttt{StuckLoopHook}} (\texttt{--no-stuck-hook}), and (3) \textbf{No \texttt{subagent}} (\texttt{--no-subagents}). Table~\ref{tab:ablation} and Figure~\ref{fig:ablation} report all four arms alongside \texttt{pi}.
+To inspect how individual mechanisms behave on long tasks, we selected the top 15 feature-active tasks ($<950\,\mathrm{s}$ in the full sweep, ranked by \texttt{subagent}, \texttt{blob://}, \texttt{history}, and \texttt{recall} counts) and toggled one mechanism off at a time under identical model, timeout, and sandbox settings ($k=1$): (1) \textbf{No \texttt{blob://} offload} (\texttt{--offload-bytes 0}), (2) \textbf{No \texttt{StuckLoopHook}} (\texttt{--no-stuck-hook}), and (3) \textbf{No \texttt{subagent}} (\texttt{--no-subagents}). Because this ablation is single-seed ($n = 15$, $k = 1$) and tasks were selected from the same sweep, Pass@1 deltas are underpowered for significance testing and timeout counts reflect single-run events (Table~\ref{tab:ablation}, Figure~\ref{fig:ablation}).
 
 \begin{table}[!t]
 \centering
-\caption{Live 4-arm causal component ablation on the 15 most feature-active Terminal-Bench v2.1 tasks (plus \texttt{pi} reference). Costs include root + nested subagent tokens under 10:1 cache pricing.}
+\caption{Single-seed ($k=1$) 4-arm component ablation on the 15 most feature-active Terminal-Bench v2.1 tasks (plus \texttt{pi} reference). Costs include root + nested subagent tokens under 10:1 cache pricing.}
 \label{tab:ablation}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lcccccc@{}}
@@ -356,15 +357,15 @@ Full \texttt{git-harness} & $11/15$ ($73.3\%$) & $0$ & $404.1\,\mathrm{s}$ / $41
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_ablation.pdf}
-\caption{\textbf{Live 4-arm causal ablation on 15 hard Terminal-Bench v2.1 tasks.} Removing \texttt{blob://} offloading or \texttt{StuckLoopHook} triggers container timeouts and $+34\%\text{--}+90\%$ duration increases, whereas disabling eager Turn-0 \texttt{subagent} delegation raises Pass@1 to $14/15$ ($93.3\%$) and cuts median cost by $55\%$.}
+\caption{\textbf{Single-seed 4-arm component ablation on 15 feature-active Terminal-Bench v2.1 tasks.} Removing \texttt{blob://} offloading or \texttt{StuckLoopHook} coincided with container timeouts and $+34\%\text{--}+90\%$ mean duration increases, whereas disabling eager Turn-0 \texttt{subagent} delegation lifted Pass@1 to $14/15$ ($93.3\%$) and cut median cost by $55\%$.}
 \label{fig:ablation}
 \end{figure}
 
-Three causal findings emerge:
+Three observations emerge from this single-seed ablation:
 \begin{enumerate}[leftmargin=*,nosep]
-  \item \textbf{\texttt{blob://} offloading is causally protective:} Disabling it nearly doubled mean wall time ($417.7\,\mathrm{s} \to 795.4\,\mathrm{s}$, $+90.4\%$), raised total API cost $+39\%$ ($\$9.76 \to \$13.56$), lowered Pass@1 ($11/15 \to 10/15$), and caused $3$ container timeouts (\code{feal-linear-cryptanalysis}, \code{rstan-to-pystan}, \code{regex-chess}), confirming observation masking's real-world leverage~\citep{lindenbauer2025complexity}.
-  \item \textbf{\texttt{StuckLoopHook} prevents runaway trajectories:} Disabling failure-streak and file-churn guardrails increased mean duration $+34.4\%$ ($417.7\,\mathrm{s} \to 561.3\,\mathrm{s}$), dropped Pass@1 ($11/15 \to 10/15$), and caused $2$ runaway timeouts (\code{sanitize-git-repo} $49\,\mathrm{s} \to 900\,\mathrm{s}$; \code{llm-inference-batching-scheduler} $807\,\mathrm{s} \to 1800\,\mathrm{s}$).
-  \item \textbf{The Subagent Over-Delegation Tax:} Disabling the always-on \texttt{subagent} tool while retaining \texttt{git-harness}'s Git core (shadow index, \texttt{blob://}, \texttt{StuckLoopHook}, \texttt{history}, \texttt{recall}) lifted Pass@1 from $11/15$ to \textbf{$14/15$ ($93.3\%$)} with $0$ timeouts. It also raised weighted KV-cache hit rate to \textbf{$97.76\%$} ($3.63\times$ lower uncached prefill than \texttt{pi}'s $91.86\%$) and cut median per-task cost by \textbf{$55\%$} ($\$0.442 \to \$0.201$, $21\%$ cheaper than \texttt{pi}'s $\$0.253$). On individual tasks, removing eager subagents cut wall time sharply (\code{feal-linear-cryptanalysis} $876\,\mathrm{s} \to 79\,\mathrm{s}$; \code{llm-inference-batching-scheduler} $807\,\mathrm{s} \to 92\,\mathrm{s}$; \code{db-wal-recovery} $163\,\mathrm{s} \to 12\,\mathrm{s}$). This quantitatively confirms Prime Agent's qualitative observation that current models struggle to allocate subagents~\citep{karten2026primeagent}, yielding a concrete design rule: \emph{subagent delegation should be escalation-triggered rather than eagerly prompted on Turn~0.}
+  \item \textbf{\texttt{blob://} offloading guards against context bloat:} Disabling it nearly doubled mean wall time ($417.7\,\mathrm{s} \to 795.4\,\mathrm{s}$, $+90.4\%$), raised total API cost $+39\%$ ($\$9.76 \to \$13.56$), lowered Pass@1 ($11/15 \to 10/15$), and coincided with $3$ container timeouts (\code{feal-linear-cryptanalysis}, \code{rstan-to-pystan}, \code{regex-chess}), consistent with observation masking's practical leverage~\citep{lindenbauer2025complexity}.
+  \item \textbf{\texttt{StuckLoopHook} curbs runaway trajectories:} Disabling failure-streak and file-churn guardrails increased mean duration $+34.4\%$ ($417.7\,\mathrm{s} \to 561.3\,\mathrm{s}$), dropped Pass@1 ($11/15 \to 10/15$), and coincided with $2$ timeouts (\code{sanitize-git-repo} $49\,\mathrm{s} \to 900\,\mathrm{s}$; \code{llm-inference-batching-scheduler} $807\,\mathrm{s} \to 1800\,\mathrm{s}$).
+  \item \textbf{The Subagent Over-Delegation Tax:} Disabling the always-on \texttt{subagent} tool while retaining \texttt{git-harness}'s Git core (shadow index, \texttt{blob://}, \texttt{StuckLoopHook}, \texttt{history}, \texttt{recall}) lifted Pass@1 from $11/15$ to \textbf{$14/15$ ($93.3\%$)} with $0$ timeouts. It also raised weighted KV-cache hit rate to \textbf{$97.76\%$} ($3.63\times$ lower uncached prefill than \texttt{pi}'s $91.86\%$) and cut median per-task cost by \textbf{$55\%$} ($\$0.442 \to \$0.201$, $21\%$ cheaper than \texttt{pi}'s $\$0.253$). On individual tasks, removing eager subagents cut wall time sharply (\code{feal-linear-cryptanalysis} $876\,\mathrm{s} \to 79\,\mathrm{s}$; \code{llm-inference-batching-scheduler} $807\,\mathrm{s} \to 92\,\mathrm{s}$; \code{db-wal-recovery} $163\,\mathrm{s} \to 12\,\mathrm{s}$). This aligns with Prime Agent's qualitative observation that current models struggle to allocate subagents~\citep{karten2026primeagent} and motivated using the Git-core configuration (subagents disabled by default) in RQ3 below.
 \end{enumerate}
 
 \subsection{RQ3: Multi-model $\times$ multi-harness behavioral diff and Anthropic cache economics}
@@ -377,7 +378,7 @@ Because each cell covers $n = 15$ hard tasks ($1$ task $= 6.7\,\mathrm{pp}$), th
 
 \begin{table}[!t]
 \centering
-\caption{4-model $\times$ 5-harness matrix on 15 hard Terminal-Bench v2.1 tasks (parsed directly from raw session logs). Anthropic costs use exact list pricing solved from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write).}
+\caption{Four-model evaluation across five harnesses (four per model, $16$ cells $\times 15 = 240$ matrix trials, plus $31$ post-fix \texttt{git-harness} validation trials) on 15 hard Terminal-Bench v2.1 tasks. \textbf{TO}: container timeouts; \textbf{Med T0}: median Turn-0 input tokens; \textbf{W-Cache}: weighted prompt-cache hit rate. \texttt{codex 0.77.0} chat mode did not emit per-turn token counts (marked \texttt{---}). Anthropic dollar costs use effective unit rates inferred from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write; see Limitations).}
 \label{tab:matrix}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}llcccccccr@{}}
@@ -410,46 +411,45 @@ Because each cell covers $n = 15$ hard tasks ($1$ task $= 6.7\,\mathrm{pp}$), th
 \bottomrule
 \end{tabular}}
 \vspace{0.25em}
-\raggedright\footnotesize $^*$Includes timeout trial(s) whose final workspace still passed pytest verification (both DeepSeek v4.1 \texttt{git-harness} timeouts passed pytest). On Claude Fable 5.2, \texttt{git-harness}'s only two failures are Anthropic's third-party Cyber Safeguards refusal on \code{feal-linear-cryptanalysis} and the universal \code{filter-js-from-html} timeout ($\$6.59$; excluding that timeout, spend per pass is $\$1.47$).
+\raggedright\footnotesize $^*$Includes timeout trial(s) whose final workspace still passed pytest verification (both DeepSeek v4.1 \texttt{git-harness} timeouts passed pytest). On Claude Fable 5.2, \texttt{git-harness}'s two failures are Anthropic's third-party Cyber Safeguards refusal on \code{feal-linear-cryptanalysis} and a timeout on \code{filter-js-from-html} ($\$6.59$).
 \end{table}
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_matrix_ab.pdf}
-\caption{\textbf{4-model $\times$ 5-harness Pass@1 and wire-protocol ablation.} (a) Pass@1 across all four frontier models and five harnesses on 15 hard Terminal-Bench v2.1 tasks ($n=15$ per cell); (b) controlled wire-protocol ablation quantifying $+20\text{--}+40\,\mathrm{pp}$ gains from Invariant~4 safeguards.}
+\caption{\textbf{Four-model cross-harness Pass@1 and wire-protocol debugging deltas.} (a) Pass@1 across four frontier models and five harnesses (four per model, $n=15$ per cell); (b) before-after Pass@1 deltas from applying Lesson~4 wire-protocol fixes to \texttt{git-harness}.}
 \label{fig:matrix-ab}
 \end{figure}
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_anthropic_cost_cache.pdf}
-\caption{\textbf{Anthropic prompt-cache and cost drivers across 120 trials.} (a) Output/thinking tokens explain $>95\%$ of normalized cost variance ($r = +0.978$, $p < 10^{-70}$), whereas Turn-0 prompt size is uncorrelated with cost ($r = +0.027$, $p = 0.78$); (b) total spend per passed task including failures and timeouts.}
+\caption{\textbf{Anthropic prompt-cache and cost breakdown across 120 trials.} (a) Total spend scales almost linearly with output and thinking tokens ($r = +0.978$ on per-model price-normalized cost) because prompt-cache reads are $100\times\text{--}200\times$ cheaper than output tokens; (b) total spend per passed task including failures and timeouts.}
 \label{fig:anth-cost}
 \end{figure}
 
-The 4-model $\times$ 5-harness matrix (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}) surfaces four empirical findings:
+The four-model cross-harness matrix (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}) surfaces four empirical findings:
 
 \begin{enumerate}[leftmargin=*,nosep]
-  \item \textbf{Anthropic prompt-cache telemetry reverses the Turn-0 prompt myth:} Across 120 Anthropic trials, all four harnesses achieve $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates. Because Anthropic cache reads cost $\$0.20$/1M ($100\times\text{--}200\times$ cheaper than $\$20\text{--}\$40$/1M output tokens), \textbf{output and thinking tokens explain $>95\%$ of total cost variance ($r = +0.978$, $p < 10^{-70}$)}. By contrast, Turn-0 system-prompt size is uncorrelated with spend ($r = +0.027$, $p = 0.78$), even though \texttt{claude-code} ($18.9\mathrm{K}$) and \texttt{prime-agent} ($13.3\mathrm{K}$) carry $6\times\text{--}9\times$ larger initial prompts than \texttt{git-harness} ($2.1\mathrm{K}$) and \texttt{pi} ($2.8\mathrm{K}$). Timeout tail-risk dominates waste: on Opus 5.5, \texttt{git-harness} achieves $13/15$ at $\$0.47$/pass ($23\%$ cheaper than \texttt{claude-code}'s $\$0.61$/pass and $13\%$ cheaper than \texttt{prime-agent}'s $\$0.54$/pass).
+  \item \textbf{Anthropic prompt-cache telemetry and cost-per-pass:} Across 120 Anthropic trials, all four harnesses achieve $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates. Because cache reads are billed at $\$0.20$/1M vs.\ $\$20\text{--}\$40$/1M for output tokens, output and thinking tokens dominate spend ($r = +0.978$ with cost normalized by each model's output rate), while Turn-0 prompt size contributes little ($r = +0.027$) even though \texttt{claude-code} ($18.9\mathrm{K}$) and \texttt{prime-agent} ($13.3\mathrm{K}$) carry $6\times\text{--}9\times$ larger initial prompts than \texttt{git-harness} ($2.1\mathrm{K}$) and \texttt{pi} ($2.8\mathrm{K}$). In cost per pass, \texttt{git-harness} sits within $1.2\times\text{--}1.3\times$ of the cheapest harness: on Opus 5.5, \texttt{git-harness} ($\$0.47$/pass) trails \texttt{pi} ($\$0.39$) while beating \texttt{prime-agent} ($\$0.54$) and \texttt{claude-code} ($\$0.61$); on Fable 5.2, \texttt{git-harness} ($\$1.98$/pass, inflated by a $\$6.59$ timeout on \code{filter-js-from-html}) is the most expensive of the four (\texttt{prime-agent} $\$1.49$, \texttt{claude-code} $\$1.61$, \texttt{pi} $\$1.86$).
   \item \textbf{Tool monoculture and distinct behavioral archetypes:} Even with 12--22 registered tools in \texttt{claude-code}, Anthropic models routed $81\%\text{--}91\%$ of calls through \texttt{Bash} (\texttt{Grep}=0, \texttt{Glob}=0, \texttt{Agent}=0, \texttt{TodoWrite}=0). Conversely, \texttt{prime-agent} routed $98.7\%$ of calls through its persistent \texttt{python\_repl}, with \textbf{zero \texttt{rlm.spawn()} and zero \texttt{refine.run()} calls} across inspected trials, demonstrating that its strong GLM 5.3 ($8/15$) and DeepSeek v4.1 ($10/15$) performance comes from stateful in-memory Python execution rather than recursive subagents or online self-refinement.
-  \item \textbf{The First-Party API Policy Mirage (\code{feal-linear-cryptanalysis}):} On both Opus 5.5 and Fable 5.2, $5/5$ ($100\%$) third-party API runs (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}) were blocked at Step~2 by Anthropic's third-party Cyber Safeguards refusal immediately after reading \texttt{feal.c}, whereas $2/2$ ($100\%$) first-party \texttt{claude-code} runs proceeded and passed in $46\text{--}61\,\mathrm{s}$ (Appendix~\ref{app:traces}, Case Study B). Excluding this policy-gated task, \texttt{git-harness} matches \texttt{claude-code} on both Opus 5.5 ($13/14$ vs.\ $12/14$) and Fable 5.2 ($13/14$ vs.\ $13/14$, solving $13/13 = 100\%$ of solvable non-refused tasks).
-  \item \textbf{Cross-model failure fingerprints confirm the Scaffold Effect:} Each harness exhibits a characteristic failure mode across models. \texttt{codex 0.77.0} suffered edit/test oscillation timeouts ($127$ consecutive edits to \texttt{vm.js} on \code{glm53/make-mips-interpreter}; $113$ repeated test runs on \code{glm53/filter-js-from-html}); \texttt{pi 1.7.0} stalled inside blocking synchronous \texttt{bash} calls ($1{,}847\,\mathrm{s}$ on \code{opus55/regex-chess}); and \texttt{prime-agent} deadlocked on leaked async \texttt{bash()} handles ($3{,}148\,\mathrm{s}$ stall \emph{after} passing \texttt{check.py} on \code{opus55/regex-chess}; Appendix~\ref{app:traces}, Case Study C). Meanwhile, \texttt{git-harness} preserved $100\%$ ($60/60$) valid \texttt{session.bundle} artifacts across all four models at $0.351\%$ Git overhead ($0.119\%$ excluding one nested \texttt{git clone} cache outlier).
+  \item \textbf{Provider API vs.\ first-party safeguards (\code{feal-linear-cryptanalysis}, $n = 1$ task):} On both Opus 5.5 and Fable 5.2, $6/6$ ($100\%$) third-party API runs (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}) terminated at Step~2 under Anthropic's third-party Cyber Safeguards refusal immediately after reading \texttt{feal.c}, whereas $2/2$ first-party \texttt{claude-code} runs proceeded and passed in $46\text{--}61\,\mathrm{s}$ (Appendix~\ref{app:traces}, Case Study B). Although observed on a single task, this shows that provider-side safety policies can treat first-party and API clients differently on security-adjacent benchmarks.
+  \item \textbf{Distinct per-harness failure modes:} Each harness exhibits a characteristic failure mode across models. \texttt{codex 0.77.0} suffered edit/test oscillation timeouts ($127$ consecutive edits to \texttt{vm.js} on \code{glm53/make-mips-interpreter}; $113$ repeated test runs on \code{glm53/filter-js-from-html}); \texttt{pi 1.7.0} stalled inside blocking synchronous \texttt{bash} calls ($1{,}847\,\mathrm{s}$ on \code{opus55/regex-chess}); and \texttt{prime-agent} deadlocked on leaked async \texttt{bash()} handles ($3{,}148\,\mathrm{s}$ stall \emph{after} passing \texttt{check.py} on \code{opus55/regex-chess}; Appendix~\ref{app:traces}, Case Study C). Meanwhile, \texttt{git-harness} preserved $100\%$ ($60/60$) valid \texttt{session.bundle} artifacts across all four models at $0.351\%$ mean Git overhead ($0.119\%$ excluding one nested \texttt{git clone} cache outlier).
 \end{enumerate}
 
-\subsection{RQ4: Wire-protocol sensitivity and unpacked DAG forensics}
+\subsection{RQ4: Wire-protocol debugging lessons and unpacked DAG forensics}
 \label{sec:rq4}
 
-\paragraph{Controlled wire-protocol sensitivity (Figure~\ref{fig:matrix-ab}b).}
-Auditing portable \texttt{session.bundle} and \texttt{profile.jsonl} traces across all four models quantified three wire-protocol failure modes that swing Pass@1 by $20\text{--}40\,\mathrm{pp}$ on fixed models when omitted:
+\paragraph{Before-after debugging deltas (Figure~\ref{fig:matrix-ab}b).}
+Auditing portable \texttt{session.bundle} and \texttt{profile.jsonl} traces across our four models surfaced three wire-protocol bugs in earlier \texttt{git-harness} runs. Because these reflect before-after bug fixes on our own harness (and in DeepSeek v4.1 two fixes were deployed together), we report them as concrete engineering lessons rather than single-factor controlled ablations:
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Interleaved CoT echo (\texttt{reasoning\_content}):} Dropping prior \texttt{reasoning\_content} on DeepSeek v4.1 forced the model to re-derive state every step, doubling output tokens ($1{,}084\mathrm{K}$ vs.\ $533\mathrm{K}$ in \texttt{pi}, $4.9\times$ runaway $\ge 8\mathrm{K}$-token steps) and cutting Pass@1 from $12/15$ ($80.0\%$) down to $6/15$ ($40.0\%$, $5$ timeouts). Echoing \texttt{reasoning\_content} plus bounding inline images flipped $7/7$ affected tasks (\code{extract-elf}, \code{llm-inference-batching-scheduler}, \code{video-processing}, \code{sam-cell-seg}, \code{feal-linear-cryptanalysis}, \code{regex-chess}, \code{filter-js-from-html}) to PASS while cutting total output tokens by $14.4\%$ despite completing six more hard tasks.
-  \item \textbf{Output-token ceiling \& strict tool validation:} Capping Anthropic adaptive-thinking models at \texttt{max\_tokens=16384} with forgiving \texttt{write} coercion (\texttt{String(args.content ?? "")}) caused a $100\%$ failure rate on truncated steps, dropping Fable 5.2 Pass@1 from $13/15$ to $10/15$. On Opus 5.5 (\code{make-mips-interpreter}), it trapped the agent in an $11$-turn $0$-byte write loop that burned $223\mathrm{K}$ output tokens and $\$4.81$ before timeout; enabling Invariant~4 solved the task in $551\,\mathrm{s}$ ($51\mathrm{K}$ out, $\$1.53$, $94.9\%$ cache; Appendix~\ref{app:traces}, Case Study A).
-  \item \textbf{Prefix-invariant image bounding:} Unbounded re-sending of $30\text{--}57$ base64 PNG frames on \code{video-processing} collapsed server decode speed to $8.4\text{--}13.5\,\mathrm{tok/s}$ ($78\text{--}105\,\mathrm{s}$ per $43$-token step). Capping inline attachments at $4$ images per compaction window restored clean PASS without mutating earlier prompt prefixes.
+  \item \textbf{Interleaved CoT echo (\code{reasoning\_content}) and image bounding:} Dropping prior \code{reasoning\_content} on DeepSeek v4.1 forced the model to re-derive state on every turn, producing $1{,}084\mathrm{K}$ total output tokens and $6/15$ ($40.0\%$, $5$ timeouts) Pass@1. Echoing \code{reasoning\_content} together with capping inline images at $4$ per compaction window lifted Pass@1 to $12/15$ ($80.0\%$), flipping $7/7$ targeted failure tasks (\code{extract-elf}, \code{llm-inference-batching-scheduler}, \code{video-processing}, \code{sam-cell-seg}, \code{feal-linear-cryptanalysis}, \code{regex-chess}, \code{filter-js-from-html}) to PASS while cutting total output tokens by $14.4\%$ despite completing six more hard tasks. On \code{video-processing}, unbounded re-sending of $30\text{--}57$ base64 PNG frames had collapsed decode speed to $8.4\text{--}13.5\,\mathrm{tok/s}$ ($78\text{--}105\,\mathrm{s}$ per $43$-token step); capping inline attachments restored normal throughput without mutating earlier prompt prefixes.
+  \item \textbf{Output-token ceiling \& strict tool validation:} Capping Anthropic adaptive-thinking models at \texttt{max\_tokens=16384} with forgiving \texttt{write} coercion (\texttt{String(args.content ?? "")}) caused every truncated write to fail silently, yielding $10/15$ vs.\ $13/15$ on Fable 5.2. On Opus 5.5 (\code{make-mips-interpreter}), it trapped the agent in an $11$-turn $0$-byte write loop ($180.2\mathrm{K}$ output tokens inside the loop; $223\mathrm{K}$ output tokens and $\$4.81$ across the full trial) before timeout; applying Lesson~4 solved the task in $551\,\mathrm{s}$ ($51\mathrm{K}$ out, $\$1.53$, $94.9\%$ cache; Appendix~\ref{app:traces}, Case Study A).
 \end{itemize}
 
 \paragraph{Unpacked DAG case studies.}
 Appendix~\ref{app:traces} reproduces real unpacked commit graphs from \texttt{session.bundle} alongside cross-harness side-by-side forensics:
-(1) \textbf{\code{winning-avg-corewars}} spawns three concurrent subagents (\code{strategy-a/b/c}) that consume $1.18\mathrm{M}$ worker tokens across isolated branches before merging via three dual-parent \code{subagent-merge} commits (\code{869c43da}, \code{64a967aa}, \code{42c612eb}), keeping parent context under $13.5\mathrm{K}$ tokens; and
+(1) \textbf{\code{winning-avg-corewars}} spawns three concurrent subagents (\code{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens across isolated branches before three dual-parent merge commits (\code{869c43da}, \code{64a967aa}, \code{42c612eb}) keep parent context under $13.5\mathrm{K}$ tokens; and
 (2) \textbf{\code{path-tracing-reverse}} shows $243$ steps ($247$ commits) maintaining $99.3\%$ live KV-cache hit rate, committing a dual-parent compaction anchor (\texttt{c5a8756c}) at Step~224 that drops context from $160.0\mathrm{K} \to 1.5\mathrm{K}$ tokens, followed by $2\text{--}4\,\mathrm{ms}$ FTS5 \texttt{recall} queries on Steps~239 and~241.
 
 % ======================================================================
@@ -460,9 +460,8 @@ Appendix~\ref{app:traces} reproduces real unpacked commit graphs from \texttt{se
 \paragraph{Coding agent harnesses and harness engineering.}
 SWE-agent~\citep{yang2024sweagent} formalized Agent-Computer Interfaces (ACIs), while OpenHands~\citep{wang2024openhands,openhands2025sdk} introduced a modular event-stream runtime and SDK.
 Recent empirical work formalizes harness engineering as a first-class discipline~\citep{barbaste2026harness,ning2026codeasharness,guo2026survey}, demonstrates that harness variance can exceed model variance by $7.8\times$ in controlled factorials~\citep{zhang2026disclose}, quantifies how harness evolution shapes benchmark accuracy on fixed models~\citep{sghaier2026dontblame}, and explores automated harness synthesis~\citep{lou2026autoharness,lee2026metaharness,lin2026agenticharness}.
-Public multi-harness benchmarks such as FrontierHarness Eval and Arena HarnessTax highlight wide cost spreads across harnesses on fixed models, but until now have lacked per-harness prompt-cache decompositions on closed Anthropic models, a gap directly addressed by Section~\ref{sec:rq3-matrix}.
 Most closely related architecturally is \textbf{Prime Agent}~\citep{karten2026primeagent}, which integrates a persistent IPython REPL (RLM abstraction), async recursive subagents with message queues, and a typed Continual Harness over custom disk persistence.
-Whereas Prime Agent prioritizes maximum programmatic expressivity (and notes friction with irreversible actions and contaminated online skill refinements), \texttt{git-harness} prioritizes a minimal, zero-dependency \emph{native Git substrate} delivering co-atomic conversation+workspace rewind, pre-commit anti-poisoning gates, and formally prefix-invariant KV-cache economics (Table~\ref{tab:compare}).
+Whereas Prime Agent prioritizes maximum programmatic expressivity (and notes open challenges with irreversible actions and contaminated online skill refinements), \texttt{git-harness} prioritizes a minimal, zero-dependency \emph{native Git substrate} delivering co-atomic conversation-and-workspace rewind, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}).
 
 \begin{table}[!t]
 \centering
@@ -476,9 +475,9 @@ Whereas Prime Agent prioritizes maximum programmatic expressivity (and notes fri
 Storage substrate & Native Git plumbing & Custom disk/daemon & \texttt{.GCC/} MD & Event log + FS & JSONL \\
 Co-atomic chat + FS rewind & \textbf{Yes (1 commit)} & Separate & Partial & No & No \\
 Zero host-repo pollution & \textbf{Yes (shadow idx)} & N/A & No (\texttt{.GCC/}) & Container & N/A \\
-KV-cache prefix invariance & \textbf{Formal (\texttt{-1st-par})} & Unanalyzed & No & Partial & Append-only \\
+Append-only prompt prefix & \textbf{Yes (\texttt{-1st-par})} & Not reported & No & Event-stream & Append-only \\
 Multi-agent provenance & \textbf{\texttt{parent2} + notes} & Queue tree & Manual merge & Sub-events & None \\
-Pre-commit memory gates & \textbf{Yes (anti-secret)} & Unvalidated & No & No & N/A \\
+Pre-commit memory gates & \textbf{Unit-tested} & Noted open issue & No & No & N/A \\
 Portable single-file trace & \textbf{\texttt{git bundle}} & Log dir & Dir & Log dir & JSONL \\
 \bottomrule
 \end{tabular}}
@@ -496,17 +495,31 @@ ACE~\citep{zhang2026ace} evolves itemized context playbooks to prevent context c
 Terminal-Bench~\citep{merrill2026terminalbench} provides realistic containerized CLI tasks, while HAL~\citep{kapoor2026hal} and the Agentic Benchmark Checklist (ABC)~\citep{zhu2025abc} establish standards for cost-normalized evaluation, paired significance testing, and transparent reporting, practices we apply throughout Section~\ref{sec:evaluation}.
 
 % ======================================================================
+\section{Limitations and Threats to Validity}
+\label{sec:limitations}
+% ======================================================================
+
+Several methodological constraints bound the claims in this report:
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Single-seed evaluation ($k = 1$) and small ablation slices ($n = 15$):} All Terminal-Bench v2.1 runs use $k = 1$. On the 89-task sweep, the $-4.5\,\mathrm{pp}$ gap between \texttt{git-harness} and \texttt{pi} is underpowered ($16$ discordant pairs) and does not prove equivalence; on the $n = 15$ RQ2 and RQ3 slices, $1$ task equals $6.7\,\mathrm{pp}$, and single-run timeouts drive large mean-duration shifts. Multi-seed ($k \ge 3$) runs are needed for tight accuracy confidence intervals.
+  \item \textbf{Iterative development on Terminal-Bench v2.1 and configuration selection:} Wire-protocol bugs (Lesson~4) were discovered and fixed by inspecting Terminal-Bench v2.1 failures, and the Git-core configuration (subagents off) used in RQ3 was selected after observing the RQ2 over-delegation tax on the same 15 tasks. Evaluating the frozen configuration on an untouched held-out benchmark (e.g., SWE-bench Verified or held-out CLI tasks) remains important future work.
+  \item \textbf{Single-endpoint RQ1 sweep and inferred Anthropic pricing:} The 89-task sweep used a single OpenAI-compatible reasoning endpoint, so end-to-end duration and mean-cost gaps reflect that model's interaction with each harness. In RQ3, Anthropic dollar estimates rely on effective unit rates solved from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (yielding $\$0.20$/1M cache-read across both Opus 5.5 and Fable 5.2) rather than a published official rate card; absolute dollar figures would shift proportionally if list rates differ.
+  \item \textbf{Unbenchmarked memory/skill promotion gates:} While Layer~4's deterministic anti-secret and provenance promotion gates are covered by unit tests, we did not run an adversarial cross-session memory-poisoning benchmark in this study.
+  \item \textbf{Provider-side cache eviction:} Proposition~1 guarantees append-only prompt prefixes at the harness layer, but actual server-side KV-cache hits still depend on provider TTLs, routing affinity, and cache capacity.
+\end{itemize}
+
+% ======================================================================
 \section{Conclusion}
 \label{sec:conclusion}
 % ======================================================================
 
 Treating Git as a first-class runtime substrate collapses five fragmented agent-harness subsystems into a single, zero-dependency, content-addressed architecture.
-On the full 89-task Terminal-Bench v2.1 sweep and scaling microbenchmarks, \texttt{git-harness} shows that co-atomic shadow-index commits, \texttt{--first-parent} KV-cache projection, \texttt{blob://} offloading, stuck-loop guardrails, and \texttt{git bundle} forensics deliver statistically significant KV-cache gains ($97.40\%$ weighted hit rate, $2.42\times$ lower uncached prefill), sub-percent Git overhead ($0.176\%$ median), and $100\%$ forensic bundle survival without an accuracy penalty.
-Across our 271-trial evaluation spanning four frontier models and five harnesses, \texttt{git-harness} remains competitive with or ahead of production baselines in accuracy and cost-per-pass while surfacing three general design lessons:
-(1) frontier models suffer an \emph{over-delegation tax} when subagents are eagerly prompted on Turn~0 ($11/15 \to 14/15$ Pass@1 and $-55\%$ median cost when disabling eager subagents);
-(2) under steep prompt-cache discounts, \emph{output and thinking tokens} ($r = +0.978$) and timeout tail-risk, rather than Turn-0 system prompt size ($r = +0.027$), govern total cost; and
-(3) silent wire-protocol mismatches (stripping \texttt{reasoning\_content}, low output caps with forgiving tool parsers, unbounded inline images) swing Pass@1 by $20\text{--}40\,\mathrm{pp}$ on fixed models, underscoring why lossless Git trajectory forensics are indispensable.
-Looking ahead, pairing \texttt{git-harness}'s Git governance substrate with escalation-triggered subagents, a persistent L2 Python REPL inspired by Prime Agent, and gate-verified trajectory refinement offers a practical path toward self-improving harnesses that stay fast, auditable, and safe.
+On the full 89-task Terminal-Bench v2.1 sweep and scaling microbenchmarks, \texttt{git-harness} shows that co-atomic shadow-index commits, \texttt{--first-parent} append-only projection, \texttt{blob://} offloading, stuck-loop guardrails, and \texttt{git bundle} forensics deliver statistically significant KV-cache gains ($97.40\%$ weighted hit rate, $2.42\times$ lower uncached prefill), sub-percent Git plumbing overhead ($0.176\%$ median), and $100\%$ forensic bundle survival, at $4.5\,\mathrm{pp}$ lower Pass@1 ($p = 0.455$) and longer median end-to-end runtime than \texttt{pi}.
+Across 240 cross-harness matrix trials spanning four frontier models and five harnesses (plus 31 post-fix validation trials), \texttt{git-harness} achieves competitive accuracy within $1.2\times\text{--}1.3\times$ of the cheapest harness per passed task while surfacing three practical design lessons:
+(1) frontier models can incur a substantial \emph{over-delegation tax} when subagents are eagerly prompted on Turn~0;
+(2) under steep prompt-cache discounts, output and thinking tokens and timeout tail-risk dominate total spend; and
+(3) silent wire-protocol bugs (stripping \texttt{reasoning\_content}, low output caps with forgiving tool parsers, unbounded inline images) can degrade fixed-model trajectories dramatically, underscoring the operational value of portable Git trajectory forensics.
+Looking ahead, pairing \texttt{git-harness}'s Git substrate with escalation-triggered subagents, a persistent L2 Python REPL inspired by Prime Agent, and held-out multi-seed evaluation offers a clear path toward fast, auditable coding harnesses.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
@@ -542,8 +555,8 @@ a47a34b9  turn     Step 225  in=  1.5K  cache=  1.1K  wtree=a81862f4
 
 \paragraph{A.3 Cross-Harness Behavioral Forensics (Three Case Studies from Section~\ref{sec:rq3-matrix}).}
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Case Study A: Output-Cap Truncation Spiral (\code{opus55} on \code{make-mips-interpreter}).} When writing \texttt{/app/vm.js} in a single $\sim 15.5\mathrm{K}$-token step, capping \texttt{max\_tokens} at $16{,}384$ with forgiving \texttt{write} coercion (\texttt{String(args.content ?? "")}) truncated \texttt{write(\{path:"/app/vm.js", content:...\})} $11$ consecutive times to \texttt{\{"path":"/app/vm.js"\}}. Each call silently wrote $0$ bytes with \texttt{isError: false}, blinded \texttt{StuckLoopHook}, and burned $180{,}224$ output tokens ($23.2\,\mathrm{min}$, $\$4.81$) before timeout. With Invariant~4 ($64\mathrm{K}$ auto-SSE streaming and strict \texttt{write} validation), \texttt{git-harness} solved the task cleanly in $551\,\mathrm{s}$ ($51.0\mathrm{K}$ out, $\$1.53$, $94.9\%$ cache).
-  \item \textbf{Case Study B: The First-Party API Surface Mirage (\code{feal-linear-cryptanalysis}).} On Opus 5.5 and Fable 5.2, first-party \texttt{claude-code} solved the task in $4\text{--}5$ steps ($45.8\text{--}60.5\,\mathrm{s}$), whereas $5/5$ third-party API runs (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}) terminated at Step~2 ($7\text{--}19\,\mathrm{s}$) under Anthropic's Cyber Safeguards refusal immediately after inspecting \texttt{feal.c}. Surfacing \texttt{stop\_reason="refusal"} in \texttt{profile.jsonl} prevents policy blocks from masquerading as silent completions.
+  \item \textbf{Case Study A: Output-Cap Truncation Spiral (\code{opus55} on \code{make-mips-interpreter}).} When writing \texttt{/app/vm.js} in a single $\sim 15.5\mathrm{K}$-token step, capping \texttt{max\_tokens} at $16{,}384$ with forgiving \texttt{write} coercion (\texttt{String(args.content ?? "")}) truncated \texttt{write(\{path:"/app/vm.js", content:...\})} $11$ consecutive times to \texttt{\{"path":"/app/vm.js"\}}. Each call silently wrote $0$ bytes with \texttt{isError: false}, blinded \texttt{StuckLoopHook}, and burned $180{,}224$ output tokens inside the truncation loop ($223\mathrm{K}$ output tokens, $23.2\,\mathrm{min}$, and $\$4.81$ across the full trial) before timeout. With Lesson~4 ($64\mathrm{K}$ auto-SSE streaming and strict \texttt{write} validation), \texttt{git-harness} solved the task cleanly in $551\,\mathrm{s}$ ($51.0\mathrm{K}$ out, $\$1.53$, $94.9\%$ cache).
+  \item \textbf{Case Study B: Provider API vs.\ First-Party Safeguards (\code{feal-linear-cryptanalysis}, $n=1$ task).} On Opus 5.5 and Fable 5.2, first-party \texttt{claude-code} solved the task in $4\text{--}5$ steps ($45.8\text{--}60.5\,\mathrm{s}$), whereas $6/6$ third-party API runs (\texttt{git-harness}, \texttt{pi}, \texttt{prime-agent}) terminated at Step~2 ($7\text{--}19\,\mathrm{s}$) under Anthropic's Cyber Safeguards refusal immediately after inspecting \texttt{feal.c}. Surfacing \texttt{stop\_reason="refusal"} in \texttt{profile.jsonl} prevents policy blocks from masquerading as silent completions.
   \item \textbf{Case Study C: Async Architecture Extremes (\code{opus55} on \code{regex-chess}).} All four harnesses achieved \texttt{reward=1}, yet wall time spanned $6.8\times$ ($526.4\,\mathrm{s} \to 3{,}600\,\mathrm{s}$) and cumulative input tokens spanned $15.8\times$ ($52.2\mathrm{K} \to 826.0\mathrm{K}$). \texttt{git-harness} finished fastest and leanest ($526.4\,\mathrm{s}$, $52.2\mathrm{K}$ in), while \texttt{claude-code} ($871.9\,\mathrm{s}$) explicitly cleaned up background fuzzers via \texttt{pkill}. In contrast, \texttt{pi} ($1{,}993.5\,\mathrm{s}$) spent $1{,}846.7\,\mathrm{s}$ ($92.6\%$) stalled inside blocking synchronous \texttt{bash} calls, and \texttt{prime-agent} passed \texttt{check.py} in $450.6\,\mathrm{s}$ via IPython \texttt{sre\_compile} profiling before deadlocking for $3{,}148\,\mathrm{s}$ ($52.5\,\mathrm{min}$) on six un-killed async \texttt{bash()} handles until hitting the $3{,}600\,\mathrm{s}$ container timeout.
 \end{itemize}
 
