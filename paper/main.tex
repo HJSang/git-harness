@@ -24,7 +24,6 @@
 \emergencystretch=2.5em
 \newcommand{\code}[1]{\nolinkurl{#1}}
 
-\newtheorem{proposition}{Proposition}
 \newtheorem{lesson}{Lesson}
 
 \definecolor{codebg}{HTML}{F4F5F6}
@@ -165,13 +164,10 @@ On read-only steps, Layer~0 skips workspace hashing and reuses the parent commit
 Each turn commit on the session branch stores a tree containing the turn's events, state metadata, the exact post-step working tree, and an optional summary (on compaction and subagent merges), annotated with structured Git trailers for model, token counts, cache hits, and workspace tree SHA.
 Because conversation and files share one immutable commit, rewinding to any commit SHA atomically restores both while preserving the discarded path on an abandoned branch.
 
-\begin{proposition}[First-Parent Append-Only Prompt Prefix]
-Let $H_t$ be the tip of the session branch after step $t$, and let $\Pi(H_t)$ be the serialized message list produced by deterministically walking \texttt{git rev-list --first-parent} from $H_t$ back to the nearest compaction anchor (or root). Assume (i) deterministic serialization of committed turn events, (ii) a fixed system prompt and tool schema between compactions, and (iii) immutable offload previews fixed at commit time. Then for every forward non-compacting step $t \to t+1$ (excluding explicit rewind, which intentionally resets the tip), including steps that spawn, squash-merge, or drop arbitrary subagents via a second parent, $\Pi(H_t)$ is a byte-identical prefix of $\Pi(H_{t+1})$.
-\end{proposition}
-
-\begin{proof}[Proof Sketch]
-Forward turn commits set the first parent to $H_t$ and append only new events; subagent merge commits set the first parent to $H_t$ and the second parent to the subagent tip. Because $\Pi$ traverses only first-parent links, committed Git objects are immutable, and the system prompt, tool schema, and offload previews remain fixed, earlier serialized messages never change. Actual provider cache hits still depend on server-side TTL and cache eviction, which lie outside the harness.
-\end{proof}
+\paragraph{Append-only prompt prefixes.}
+Let $H_t$ be the tip of the session branch after step $t$, and let $\Pi(H_t)$ be the prompt built by deterministically walking \texttt{git rev-list --first-parent} back to the nearest compaction anchor (or root).
+Because committed Git objects are immutable, forward turns append via the first parent, and subagent merges attach via the second parent, $\Pi(H_t)$ stays a byte-identical prefix of $\Pi(H_{t+1})$ across every forward non-compacting step (assuming a fixed system prompt, tool schema, and offload previews, and excluding explicit rewind).
+Actual cache hits still depend on provider-side TTL and eviction, which lie outside the harness.
 
 \subsection{Wave-parallel runtime, blob offloading, and subagent orchestration}
 \label{sec:runtime-orch}
@@ -270,7 +266,7 @@ In these constructed unit scenarios, active prompt size drops by $76.5\%$ agains
 
 \begin{table}[!t]
 \centering
-\caption{Controlled P1 ablation scorecard (\texttt{npm run eval}).}
+\caption{Synthetic P1 ablation scorecard (\texttt{npm run eval}).}
 \label{tab:p1}
 \small
 \begin{tabular}{@{}llcc@{}}
@@ -510,10 +506,10 @@ Terminal-Bench~\citep{merrill2026terminalbench} provides realistic containerized
 Several methodological constraints bound the claims in this report:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{Single-seed evaluation ($k = 1$) and small ablation slices ($n = 15$):} All Terminal-Bench v2.1 runs use $k = 1$. On the 89-task sweep, the $-4.5\,\mathrm{pp}$ gap between \texttt{git-harness} and \texttt{pi} is underpowered ($16$ discordant pairs) and does not prove equivalence; on the $n = 15$ RQ2 and RQ3 slices, $1$ task equals $6.7\,\mathrm{pp}$, and single-run timeouts drive large mean-duration shifts. Multi-seed ($k \ge 3$) runs are needed for tight accuracy confidence intervals.
-  \item \textbf{Iterative development on Terminal-Bench v2.1 and configuration selection:} Wire-protocol bugs (Lesson~4) were discovered and fixed by inspecting Terminal-Bench v2.1 failures, and the Git-core configuration (subagents off) used in RQ3 was selected after observing the RQ2 over-delegation tax on the same 15 tasks. Evaluating the frozen configuration on an untouched held-out benchmark (e.g., SWE-bench Verified or held-out CLI tasks) remains important future work.
+  \item \textbf{Iterative development on Terminal-Bench v2.1 and configuration selection:} Wire-protocol bugs (Lesson~4) were discovered and fixed by inspecting Terminal-Bench v2.1 failures, and the Git-core configuration (subagents off) used in RQ3 was selected after observing the RQ2 eager-subagent overhead on the same 15 tasks. Evaluating the frozen configuration on an untouched held-out benchmark (e.g., SWE-bench Verified or held-out CLI tasks) remains important future work.
   \item \textbf{Single-endpoint RQ1 sweep and inferred Anthropic pricing:} The 89-task sweep used a single OpenAI-compatible reasoning endpoint, so end-to-end duration and mean-cost gaps reflect that model's interaction with each harness. In RQ3, Anthropic dollar estimates rely on effective unit rates solved from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (yielding $\$0.20$/1M cache-read across both Opus 5.5 and Fable 5.2) rather than a published official rate card; absolute dollar figures would shift proportionally if list rates differ.
   \item \textbf{Unbenchmarked memory/skill promotion gates:} While Layer~4's deterministic anti-secret and provenance promotion gates are covered by unit tests, we did not run an adversarial cross-session memory-poisoning benchmark in this study.
-  \item \textbf{Provider-side cache eviction:} Proposition~1 guarantees append-only prompt prefixes at the harness layer, but actual server-side KV-cache hits still depend on provider TTLs, routing affinity, and cache capacity.
+  \item \textbf{Provider-side cache eviction:} First-parent projection keeps prompt prefixes append-only at the harness layer, but actual server-side KV-cache hits still depend on provider TTLs, routing affinity, and cache capacity.
 \end{itemize}
 
 % ======================================================================
