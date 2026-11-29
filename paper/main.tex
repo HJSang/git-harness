@@ -68,14 +68,28 @@ An LLM is a bounded sequential processor whose next decision can condition only 
 An agent harness supplies the missing computational and storage substrate, translating token emissions into shell commands, file mutations, context compression, and multi-agent delegation~\citep{yang2024sweagent,wang2024openhands,karten2026primeagent}.
 Viewed as a von Neumann state hierarchy (Figure~\ref{fig:state-hierarchy}), model weights form L0, active prompt context forms L1, ephemeral tool observations and isolated worker branches form L2, and durable disk-backed trajectories, memories, and skills form L3~\citep{karten2026primeagent}.
 
-Empirical audits of production coding agents reveal a striking pattern: while harnesses differ superficially in prompts and UIs, virtually all of them reinvent five state-heavy subsystems~\citep{barbaste2026harness}:
-(1) branching session logs,
-(2) pre-edit workspace snapshots and undo stacks,
-(3) context compaction and cold search indices,
-(4) isolated subagent worktrees disconnected from conversation transcripts, and
-(5) persistent project memory and versioned skill directories.
-Implementing these five subsystems over disparate JSONL files, temporary directories, and mutable markdown folders introduces recurring failure modes.
+Empirical audits of production coding agents reveal a striking pattern: while harnesses differ superficially in prompts and UIs, virtually all of them reinvent five state-heavy subsystems over disconnected stores (Table~\ref{tab:five-subsystems})~\citep{barbaste2026harness}.
+Splitting these subsystems across JSONL logs, ad-hoc snapshot folders, and mutable markdown directories introduces recurring failure modes.
 Rewinding files without rewinding conversation causes hallucinated edits; rewriting earlier prompt prefixes invalidates LLM KV-caches (where input-to-output ratios routinely reach $50{:}1\text{--}100{:}1$); dropping failed or exploration-only subagents destroys diagnostic traces; and consolidating unvalidated observations into persistent memory enables cross-session memory poisoning and specification exploits~\citep{karten2026primeagent}.
+
+\begin{table}[!t]
+\centering
+\caption{\textbf{Five version-control subsystems reinvented by production coding harnesses}~\citep{barbaste2026harness,karten2026primeagent}, contrasted with \texttt{git-harness}'s unified native Git primitives.}
+\label{tab:five-subsystems}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}p{0.21\linewidth}p{0.42\linewidth}p{0.32\linewidth}@{}}
+\toprule
+\textbf{Subsystem} & \textbf{Production Harness Implementation} & \textbf{\texttt{git-harness} Primitive} \\
+\midrule
+Session trees & Custom append-only JSONL trees with \texttt{id}/\texttt{parentId} or \texttt{parentUuid} links (\texttt{pi}, \texttt{claude-code}, \texttt{codex}). & Immutable commit DAG under \code{refs/harness/sessions/*}. \\
+Workspace snapshots & Separate pre-edit copy/backup folders (\texttt{claude-code} \code{file-history/}, \code{backups/}) decoupled from chat logs. & Private \code{GIT\_INDEX\_FILE} shadow tree committed atomically per turn. \\
+Context compaction & Lossy LLM summarization rewriting active prompt prefixes (\texttt{pi} \code{/compact}, \texttt{claude-code}, \texttt{codex}). & \code{--first-parent} projection, \code{blob://} offloading, and disposable FTS5 cold recall. \\
+Subagent isolation & Detached \texttt{git worktree} checkouts (\texttt{claude --worktree}, \texttt{codex --worktree}) or ephemeral workers (\texttt{prime-agent}) unlinked from parent logs. & Linked worktrees on \code{refs/harness/subagents/*} joined via \texttt{parent2} merge commits. \\
+Persistent memory & Mutable, unversioned Markdown folders (\texttt{claude-code} \code{memory/*.md}, \code{CLAUDE.md}, \texttt{codex} \code{AGENTS.md}). & Gated commits on \code{refs/harness/memory} and \code{skills} with \texttt{parent2} provenance. \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 This diagnosis points to a unifying systems principle: \textbf{content-addressed co-atomicity}.
 Every one of those five subsystems is a special case of Git's object model.
