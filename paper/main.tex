@@ -58,7 +58,7 @@ Production coding agent harnesses routinely reinvent five disconnected subsets o
 Because these subsystems live in separate logs and mutable directories, rewinding files desynchronizes conversation history, rewriting earlier prompt prefixes invalidates KV-caches, and failed runs vanish without forensic traces.
 We present \textbf{\texttt{git-harness}}, an open-source, zero-dependency coding agent harness built directly on Git's native content-addressed object model and plumbing.
 Every turn, workspace snapshot, offloaded tool artifact, and subagent branch is stored as an immutable Git object under isolated \texttt{refs/harness/*} refs without touching the host repository.
-This unified substrate delivers atomic conversation-and-code rewind, formal \texttt{--first-parent} KV-cache prefix stability, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
+This unified substrate delivers atomic conversation-and-code rewind, guaranteed KV-cache prefix stability, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
 On the full Terminal-Bench sweep, \texttt{git-harness} is highly efficient: it adds only $0.18\%$ median Git overhead, cuts uncached prefill by $2.42\times$ over \texttt{pi}, and preserves $100\%$ forensic bundle survival across timeouts.
 Across a multi-model, five-harness evaluation, \texttt{git-harness} matches or outperforms production baselines in cost-per-pass while showing that output and thinking tokens drive over $95\%$ of Anthropic API cost variance.
 Code is available at \url{https://github.com/HJSang/git-harness}.
