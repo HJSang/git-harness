@@ -41,6 +41,7 @@ class GitHarnessAgent(BaseInstalledAgent):
         offload_bytes: int = 8192,
         provider: str = "openai",
         base_url: str | None = None,
+        endpoint_url: str | None = None,
         api_key: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
@@ -60,7 +61,7 @@ class GitHarnessAgent(BaseInstalledAgent):
         self._auto_compact_tokens = int(auto_compact_tokens)
         self._offload_bytes = int(offload_bytes)
         self._provider = provider
-        self._base_url = base_url
+        self._base_url = base_url or endpoint_url
         self._api_key = api_key
         self._max_tokens = int(max_tokens) if max_tokens is not None else None
         self._temperature = float(temperature) if temperature is not None else None
