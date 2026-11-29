@@ -61,7 +61,7 @@ We present \textbf{\texttt{git-harness}}, an open-source, zero-dependency coding
 Every turn, workspace snapshot, offloaded tool artifact, and subagent branch is stored as an immutable Git object under isolated \texttt{refs/harness/*} refs without touching the host repository.
 This unified substrate provides atomic conversation-and-code rewind, append-only prompt prefixes, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
 On the full Terminal-Bench sweep, Git checkpointing is efficient: it adds only $0.18\%$ median wall-time overhead, \texttt{git-harness} cuts uncached prefill by $2.42\times$ over \texttt{pi}, and every trial exports a valid forensic bundle across timeouts.
-Across a 240-trial, four-model evaluation spanning five harnesses (plus 31 post-fix validation trials), \texttt{git-harness} achieves competitive accuracy within $1.3\times$ of the cheapest harness per passed task while exposing harness-specific failure modes and cost drivers.
+Across a 240-trial, four-model evaluation spanning five harnesses, \texttt{git-harness} achieves competitive accuracy within $1.3\times$ of the cheapest harness per passed task while exposing harness-specific failure modes and cost drivers.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
