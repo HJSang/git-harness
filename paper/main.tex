@@ -1,6 +1,6 @@
-\documentclass[11pt]{article}
+\documentclass[10pt]{article}
 
-\usepackage[margin=0.95in]{geometry}
+\usepackage{arxiv}
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{booktabs,array,multirow}
@@ -37,11 +37,14 @@
   showstringspaces=false,
 }
 
-\title{\textbf{Everything Is a Commit:\\\texttt{git-harness}, a Git-Native Coding Agent Harness}}
+\runningtitle{Everything Is a Commit: \texttt{git-harness}, a Git-Native Coding Agent Harness}
+\headright{Preprint}
+
+\title{Everything Is a Commit:\\\texttt{git-harness}, a Git-Native Coding Agent Harness}
 
 \author{
   Hejian Sang\\[0.3em]
-  {\small \texttt{https://github.com/HJSang/git-harness}}
+  {\normalfont\small \texttt{https://github.com/HJSang/git-harness}}
 }
 
 \date{Technical Report \quad\textbullet\quad November 2026}
@@ -79,7 +82,7 @@ Rewinding files without rewinding conversation causes hallucinated edits; rewrit
 \label{tab:five-subsystems}
 \scriptsize
 \renewcommand{\arraystretch}{1.15}
-\begin{tabular}{@{}p{0.21\linewidth}p{0.42\linewidth}p{0.32\linewidth}@{}}
+\begin{tabular}{@{}p{0.19\linewidth}p{0.42\linewidth}p{0.32\linewidth}@{}}
 \toprule
 \textbf{Subsystem} & \textbf{Production Harness Implementation} & \textbf{\texttt{git-harness} Primitive} \\
 \midrule
@@ -443,7 +446,7 @@ Auditing portable \texttt{session.bundle} and \texttt{profile.jsonl} traces acro
 
 \paragraph{Unpacked DAG case studies.}
 Appendix~\ref{app:traces} reproduces real unpacked commit graphs from \texttt{session.bundle} alongside cross-harness side-by-side forensics:
-(1) \textbf{\code{winning-avg-corewars}} shows three concurrent isolated subagents (\texttt{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens across separate branches before merging via three dual-parent \texttt{subagent-merge} commits (\texttt{869c43da}, \texttt{64a967aa}, \texttt{42c612eb}), keeping parent context under $13.5\mathrm{K}$ tokens; and
+(1) \textbf{\code{winning-avg-corewars}} shows three concurrent isolated subagents (\code{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens across separate branches before merging via three dual-parent \code{subagent-merge} commits (\code{869c43da}, \code{64a967aa}, \code{42c612eb}), keeping parent context under $13.5\mathrm{K}$ tokens; and
 (2) \textbf{\code{path-tracing-reverse}} shows $243$ steps ($247$ commits) maintaining $99.3\%$ live KV-cache hit rate, committing a dual-parent compaction anchor (\texttt{c5a8756c}) at Step~224 that drops context from $160.0\mathrm{K} \to 1.5\mathrm{K}$ tokens, followed by $2\text{--}4\,\mathrm{ms}$ FTS5 \texttt{recall} queries on Steps~239 and~241.
 
 % ======================================================================

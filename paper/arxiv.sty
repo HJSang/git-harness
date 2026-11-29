@@ -1,0 +1,108 @@
+% Clean arXiv preprint style (zero external TeX package dependencies beyond geometry/microtype/xcolor)
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{arxiv}[2026/11/29 Clean arXiv Preprint Style]
+
+\RequirePackage[utf8]{inputenc}
+\linespread{1.04}
+\RequirePackage[protrusion=true,expansion=false]{microtype}
+\RequirePackage[
+  letterpaper,
+  textheight=9in,
+  textwidth=6.5in,
+  top=1in,
+  headheight=14pt,
+  headsep=20pt,
+  footskip=30pt
+]{geometry}
+
+% Running header metadata
+\newcommand{\@runningtitle}{}
+\newcommand{\runningtitle}[1]{\gdef\@runningtitle{#1}}
+\newcommand{\@headright}{Preprint}
+\newcommand{\headright}[1]{\gdef\@headright{#1}}
+
+% Clean running header without fancyhdr dependency
+\def\ps@arxivheadings{%
+  \let\@oddfoot\@empty\let\@evenfoot\@empty
+  \def\@oddfoot{\hfil\thepage\hfil}%
+  \def\@evenfoot{\hfil\thepage\hfil}%
+  \def\@oddhead{%
+    \vbox{%
+      \hbox to \textwidth{%
+        {\footnotesize\itshape\color{black!65}\@runningtitle}%
+        \hfill
+        {\footnotesize\scshape\color{black!65}\@headright}%
+      }%
+      \vspace{3pt}%
+      {\color{black!25}\hrule height 0.4pt}%
+    }%
+  }%
+  \let\@evenhead\@oddhead
+}
+\pagestyle{arxivheadings}
+
+% Classic NeurIPS / arXiv horizontal-rule title block
+\renewcommand{\maketitle}{%
+  \par
+  \begingroup
+    \renewcommand{\thefootnote}{\fnsymbol{footnote}}%
+    \thispagestyle{plain}%
+    \vbox{%
+      \hsize\textwidth
+      \linewidth\hsize
+      \vskip 0.05in
+      \hrule height 2.2pt
+      \vskip 0.18in
+      \centering
+      {\LARGE\bfseries \@title \par}
+      \vskip 0.18in
+      \hrule height 0.75pt
+      \vskip 0.16in
+      {\normalsize\bfseries \@author \par}
+      \vskip 0.08in
+      {\small\color{black!65} \@date \par}
+      \vskip 0.18in
+    }%
+  \endgroup
+  \setcounter{footnote}{0}%
+}
+
+% Inset abstract block
+\renewenvironment{abstract}{%
+  \centerline{\large\bfseries Abstract}%
+  \vspace{0.35em}%
+  \begin{quote}\small
+}{%
+  \end{quote}%
+  \vspace{0.4em}%
+}
+
+% Clean section spacing
+\renewcommand{\section}{%
+  \@startsection{section}{1}{\z@}%
+    {-2.0ex \@plus -0.5ex \@minus -0.2ex}%
+    {1.1ex \@plus 0.2ex}%
+    {\large\bfseries}%
+}
+\renewcommand{\subsection}{%
+  \@startsection{subsection}{2}{\z@}%
+    {-1.6ex \@plus -0.4ex \@minus -0.2ex}%
+    {0.7ex \@plus 0.2ex}%
+    {\normalsize\bfseries}%
+}
+\renewcommand{\paragraph}{%
+  \@startsection{paragraph}{4}{\z@}%
+    {1.1ex \@plus 0.3ex \@minus 0.1ex}%
+    {-0.8em}%
+    {\normalsize\bfseries}%
+}
+
+% Float & caption tuning
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.45}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.75}
+\setlength{\parskip}{3.5pt plus 1pt minus 0.5pt}
+\setlength{\parindent}{0pt}
+
+\endinput
