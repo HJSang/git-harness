@@ -20,9 +20,17 @@ from harbor.agents.installed.base import BaseInstalledAgent, with_prompt_templat
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 
+try:
+    from harbor.agents.capabilities import AgentCapabilities as _AgentCapabilities
+except ImportError:  # Harbor < 0.27
+    _AgentCapabilities = None
+
 
 class GitHarnessAgent(BaseInstalledAgent):
-    """Harbor 0.20.0 adapter that installs and runs `git-harness` with Git profiling."""
+    """Harbor adapter that installs and runs `git-harness` with Git profiling."""
+
+    if _AgentCapabilities is not None:
+        capabilities = _AgentCapabilities(base_url=True, reasoning_effort=True)
 
     def __init__(
         self,
