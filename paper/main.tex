@@ -54,12 +54,13 @@
 
 % ======================================================================
 \begin{abstract}
-Production coding agent harnesses routinely reinvent five disconnected subsets of version control (custom session trees, ad-hoc file snapshots, lossy context compaction, isolated subagent worktrees, and unversioned memory folders), causing state drift, KV-cache invalidation, and unrecoverable failures.
+Production coding agent harnesses routinely reinvent five disconnected subsets of version control: branching session trees, pre-edit file snapshots, lossy context compaction, isolated subagent worktrees, and unversioned memory folders.
+Because these subsystems live in separate logs and mutable directories, rewinding files desynchronizes conversation history, rewriting earlier prompt prefixes invalidates KV-caches, and failed runs vanish without forensic traces.
 We present \textbf{\texttt{git-harness}}, an open-source, zero-dependency coding agent harness built directly on Git's native content-addressed object model and plumbing.
-Every turn, workspace snapshot, tool artifact, and subagent branch is stored as an immutable Git object under isolated \texttt{refs/harness/*} refs, leaving the host repository untouched.
-This single substrate provides atomic conversation-and-code rewind, prefix-stable KV-cache reuse, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
-On the full 89-task Terminal-Bench v2.1 sweep, \texttt{git-harness} incurs only $0.18\%$ median Git overhead ($28\text{--}66\,\mathrm{ms}$ per commit up to $20{,}000$ files), achieves $80.9\%$ Pass@1 with $100\%$ forensic bundle survival, and delivers a $2.42\times$ reduction in uncached prefill over \texttt{pi} ($97.4\%$ vs.\ $93.7\%$ KV-cache hit rate).
-Across a 271-trial evaluation spanning four frontier models (\texttt{Claude Opus 5.5}, \texttt{Claude Fable 5.2}, \texttt{DeepSeek v4.1}, \texttt{GLM 5.3}) and five harnesses (\texttt{git-harness}, \texttt{claude-code}, \texttt{prime-agent}, \texttt{pi}, and \texttt{codex}), \texttt{git-harness} remains competitive with or ahead of production baselines in accuracy and cost-per-pass, while our per-harness telemetry decomposition shows that output and thinking tokens, rather than initial prompt size, drive $>95\%$ of Anthropic API cost variance ($r = 0.98$).
+Every turn, workspace snapshot, offloaded tool artifact, and subagent branch is stored as an immutable Git object under isolated \texttt{refs/harness/*} refs without touching the host repository.
+This unified substrate delivers atomic conversation-and-code rewind, formal \texttt{--first-parent} KV-cache prefix stability, exact retrieval of compacted history, and single-file \texttt{git bundle} reproducibility.
+On the full Terminal-Bench sweep, \texttt{git-harness} is highly efficient: it adds only $0.18\%$ median Git overhead, cuts uncached prefill by $2.42\times$ over \texttt{pi}, and preserves $100\%$ forensic bundle survival across timeouts.
+Across a multi-model, five-harness evaluation, \texttt{git-harness} matches or outperforms production baselines in cost-per-pass while showing that output and thinking tokens drive over $95\%$ of Anthropic API cost variance.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -67,14 +68,20 @@ Code is available at \url{https://github.com/HJSang/git-harness}.
 \section{Introduction}
 % ======================================================================
 
-A strong language model on its own does not have the full capabilities of a computer.
-An LLM is a bounded sequential processor whose next decision can condition only on state encoded in its weights and active token window.
-An agent harness supplies the missing computational and storage substrate, translating token emissions into shell commands, file mutations, context compression, and multi-agent delegation~\citep{yang2024sweagent,wang2024openhands,karten2026primeagent}.
-Viewed as a von Neumann state hierarchy (Figure~\ref{fig:state-hierarchy}), model weights form L0, active prompt context forms L1, ephemeral tool observations and isolated worker branches form L2, and durable disk-backed trajectories, memories, and skills form L3~\citep{karten2026primeagent}.
+Modern coding agents turn frontier language models into autonomous software engineers by pairing an LLM with a runtime harness~\citep{yang2024sweagent,wang2024openhands,karten2026primeagent}.
+Systems such as SWE-agent, OpenHands, Prime Agent, \texttt{claude-code}, \texttt{pi}, and \texttt{codex} already solve realistic containerized engineering tasks across shell commands, multi-file edits, and test loops~\citep{merrill2026terminalbench}.
+Viewed as a memory hierarchy (Figure~\ref{fig:state-hierarchy}), model weights form L0, active prompt context forms L1, ephemeral tool outputs and worker branches form L2, and durable trajectories, memories, and skills form L3~\citep{karten2026primeagent}.
 
-Empirical audits of production coding agents reveal a striking pattern: while harnesses differ superficially in prompts and UIs, virtually all of them reinvent five state-heavy subsystems over disconnected stores (Table~\ref{tab:five-subsystems})~\citep{barbaste2026harness}.
-Splitting these subsystems across JSONL logs, ad-hoc snapshot folders, and mutable markdown directories introduces recurring failure modes.
-Rewinding files without rewinding conversation causes hallucinated edits; rewriting earlier prompt prefixes invalidates LLM KV-caches (where input-to-output ratios routinely reach $50{:}1\text{--}100{:}1$); dropping failed or exploration-only subagents destroys diagnostic traces; and consolidating unvalidated observations into persistent memory enables cross-session memory poisoning and specification exploits~\citep{karten2026primeagent}.
+Yet source-code audits show that production harnesses differ mainly in prompts and UIs while repeatedly reinventing the same five state-heavy subsystems over disconnected stores (Table~\ref{tab:five-subsystems})~\citep{barbaste2026harness}.
+This fragmentation causes recurring failures.
+Rewinding files without rewinding conversation triggers hallucinated edits, while rewriting earlier prompt prefixes invalidates inference KV-caches on trajectories with heavy input-to-output ratios.
+Dropping failed subagents destroys diagnostic traces, and writing unvalidated observations into mutable memory folders enables cross-session memory poisoning~\citep{karten2026primeagent}.
+
+Every one of those five subsystems is already a special case of Git's content-addressed object model.
+We therefore introduce \textbf{\texttt{git-harness}}, a zero-dependency TypeScript harness built directly on Git's native plumbing (Figure~\ref{fig:architecture}).
+Private \texttt{GIT\_INDEX\_FILE} shadow indices commit conversation events and working trees atomically under isolated \texttt{refs/harness/*} refs without polluting \texttt{git status} or user branches.
+Because turn commits are immutable and prompt projection walks only \texttt{--first-parent} links, subagent merges via \texttt{parent2} preserve full provenance while keeping the parent prompt prefix byte-identical for KV-cache reuse.
+Oversized tool outputs offload to content-addressed \texttt{blob://<sha>} objects, compacted history stays verbatim searchable through a disposable SQLite FTS5 index, and every run exports a portable \texttt{session.bundle} even across hard timeouts.
 
 \begin{table}[!t]
 \centering
@@ -95,18 +102,14 @@ Persistent memory & Mutable, unversioned Markdown folders (\texttt{claude-code} 
 \end{tabular}
 \end{table}
 
-This diagnosis points to a unifying systems principle: \textbf{content-addressed co-atomicity}.
-Every one of those five subsystems is a special case of Git's object model.
-Rather than using Git merely as a metaphor over custom markdown folders~\citep{wu2025gcc} or running porcelain commands that pollute \texttt{git status}, \texttt{git-harness} executes directly on Git's native plumbing.
-Private \texttt{GIT\_INDEX\_FILE} shadow indices, isolated \texttt{refs/harness/*} refs, dual-parent commits, linked worktrees, and Git notes form a single runtime substrate that never touches the user's working branch.
+In contrast to Git Context Controller (GCC)~\citep{wu2025gcc}, which adopts Git only as a metaphor over custom \texttt{.GCC/} markdown directories inside the workspace, \texttt{git-harness} runs directly on Git's object database and shadow indices with zero host-repository pollution.
+Unlike Prime Agent~\citep{karten2026primeagent}, which pairs an expressive Python REPL with custom disk persistence and unvalidated online skill updates, \texttt{git-harness} enforces co-atomic conversation-and-file commits, deterministic anti-secret promotion gates, and formal prefix invariance at the storage layer.
+Every run also exports per-step \texttt{profile.jsonl} telemetry alongside \texttt{session.bundle}, separating harness bugs from model capability limits~\citep{sghaier2026dontblame,zhang2026disclose}.
 
-Recent harness studies emphasize separating harness failures from true model capability limits~\citep{sghaier2026dontblame,zhang2026disclose,karten2026primeagent}.
-Following this principle, \texttt{git-harness} is engineered as a low-overhead, auditable membrane with strict runtime invariants and portable forensic output.
-Every run, including crashed or hard-timed-out trials, exports a self-contained \texttt{session.bundle} and per-step \texttt{profile.jsonl} telemetry so failures can be traced to exact commit SHAs.
-
-We present \texttt{git-harness}, a zero-dependency TypeScript harness running natively on Node.js ($\ge 22.18$).
-We evaluate it across 100--20,000-file latency microbenchmarks, four controlled P1 ablations, a full 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, a 4-arm live causal ablation, and a 271-trial study spanning five harnesses (\texttt{git-harness}, \texttt{claude-code}, \texttt{prime-agent}, \texttt{pi}, \texttt{codex}) and four frontier models (\texttt{Claude Opus 5.5}, \texttt{Claude Fable 5.2}, \texttt{DeepSeek v4.1}, \texttt{GLM 5.3}).
-On the full 89-task sweep, the native Git substrate incurs $0.176\%$ median overhead, delivers statistically significant KV-cache gains ($97.40\%$ weighted hit rate, $2.42\times$ lower uncached prefill), and preserves $100\%$ forensic bundle survival while staying competitive across models and harnesses.
+We evaluate \texttt{git-harness} from repository microbenchmarks through full containerized sweeps and cross-harness studies.
+On the full 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, \texttt{git-harness} is fast and cache-efficient: shadow-index checkpointing adds $0.18\%$ median wall time, weighted KV-cache hit rate reaches $97.4\%$ ($2.42\times$ lower uncached prefill than \texttt{pi}, Wilcoxon $p = 0.029$), and $100\%$ of trials export valid forensic bundles with zero harness crashes.
+A four-arm live causal ablation confirms that \texttt{blob://} offloading and stuck-loop guardrails prevent container timeouts while exposing a subagent over-delegation tax that cuts median cost by $55\%$ when removed from Turn~0.
+Across 271 trials spanning four frontier models and five production harnesses, \texttt{git-harness} matches or outperforms established baselines in cost-per-pass and shows that output and thinking tokens govern Anthropic API cost.
 
 % ======================================================================
 \section{\texttt{git-harness} Architecture}
@@ -119,7 +122,7 @@ We cover the six-layer structure and L0--L3 state hierarchy (\S\ref{sec:arch-ove
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_architecture.pdf}
-\caption{\textbf{Six-layer architecture of \texttt{git-harness}.} Lower layers never import higher layers; Layers~3--4 plug into Layer~2 strictly via narrow \texttt{Tool} and \texttt{RuntimeHook} interfaces, keeping Turn-0 prompt overhead compact.}
+\caption{\textbf{Six-layer acyclic architecture of \texttt{git-harness}.} Layers~0--1 ground every session turn and workspace snapshot in Git plumbing, while Layers~3--4 attach to the minimal 4-tool Layer~2 runtime exclusively through narrow \texttt{Tool} and \texttt{RuntimeHook} interfaces, keeping Turn-0 prompt overhead compact and eliminating host-repository pollution.}
 \label{fig:architecture}
 \end{figure}
 
@@ -135,7 +138,7 @@ The runtime has zero npm dependencies and runs natively on Node.js ($\ge 22.18$)
 A single LLM call conditions only on fixed weights (L0) and its active token sequence (L1).
 Figure~\ref{fig:state-hierarchy} maps \texttt{git-harness}'s external state across four explicit tiers separated by the token-visible boundary between L1 and L2/L3:
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{L0 (Model Weights):} Fixed at inference. Because commit trailers record model-agnostic conversation events, adapters (OpenAI-compatible, Anthropic, local vLLM/SGLang) can be swapped seamlessly mid-session.
+  \item \textbf{L0 (Model Weights):} Fixed at inference. Because commit trailers record model-agnostic conversation events, adapters (OpenAI-compatible, Anthropic, local vLLM/SGLang) can be swapped mid-session without migrating state.
   \item \textbf{L1 (Active Context):} A deterministic projection of \code{refs/harness/sessions/<id>} generated solely by walking \texttt{--first-parent} back to the newest \texttt{compact} anchor.
   \item \textbf{L2 (Ephemeral Working State):} Offloaded oversized tool outputs stored as immutable Git blobs (\texttt{blob://<sha>}), linked \texttt{git worktree} directories, and active subagent branches (\code{refs/harness/agents/*}). Values enter L1 only when explicitly read or summarized.
   \item \textbf{L3 (Durable Git Object DAG):} Co-atomic turn commits, archived and abandoned branches (\code{refs/harness/{archive,abandoned}/*}), persistent memory (\code{refs/harness/memory}), versioned skills (\code{refs/harness/skills}), Git review notes (\code{refs/notes/harness/reviews}), and a disposable SQLite FTS5 index rebuildable deterministically from Git objects.
@@ -233,8 +236,8 @@ Following recent agent-evaluation rigor standards~\citep{kapoor2026hal,zhu2025ab
 \label{sec:rq1}
 
 \paragraph{Repository scaling ($100 \to 20{,}000$ files).}
-Table~\ref{tab:latency} and Figure~\ref{fig:scaling} measure \texttt{GitCliStore} + \texttt{SessionStore} across five repository scales (plus $500$ ignored files) with workspace mutations on every turn.
-Even at $20{,}000$ tracked files, median \texttt{commitTurn} latency stays at $66.2\,\mathrm{ms}$ ($p_{95}=92.9\,\mathrm{ms}$, under our $100\,\mathrm{ms}$ P0-6 target), while warm \texttt{project(HEAD)} stays flat at $0.1\,\mathrm{ms}$ independent of repository size.
+Shadow-index turn commits stay under $100\,\mathrm{ms}$ ($p_{95}$) even at $20{,}000$ tracked files plus $500$ ignored files (Table~\ref{tab:latency}, Figure~\ref{fig:scaling}).
+With workspace mutations on every turn, median \texttt{commitTurn} latency ranges from $28.2\,\mathrm{ms}$ at $100$ files to $66.2\,\mathrm{ms}$ at $20{,}000$ files ($p_{95}=92.9\,\mathrm{ms}$), while warm \texttt{project(HEAD)} stays flat at $0.1\,\mathrm{ms}$ independent of repository size.
 
 \begin{table}[!t]
 \centering
@@ -262,8 +265,8 @@ $20{,}000$ & $66.2\,\mathrm{ms}$ & $92.9\,\mathrm{ms}$ & $0.1\,\mathrm{ms}$ & $1
 \end{figure}
 
 \paragraph{Controlled P1 ablations (\texttt{npm run eval}).}
-To isolate architectural mechanisms from LLM decoding variance, Table~\ref{tab:p1} reports four deterministic P1 rubric benchmarks against standard harness baselines.
-All four pass with wide margins: active prompt size drops by $76.5\%$ vs.\ linear transcripts, multi-compaction KV-cache retention rises from $47.5\%$ (sliding window) to $91.0\%$, cold recall after three compactions jumps from $10\%$ to $100\%$, and subagent handoffs compress context to $3.0\%$ while keeping $100\%$ lossless \texttt{parent2} provenance.
+Four deterministic P1 rubric ablations isolate each architectural mechanism from LLM decoding variance (Table~\ref{tab:p1}).
+All four pass with wide margins: active prompt size drops by $76.5\%$ against linear transcripts, multi-compaction KV-cache retention rises from $47.5\%$ (sliding window) to $91.0\%$, cold recall after three compactions jumps from $10\%$ to $100\%$, and subagent handoffs compress context to $3.0\%$ while retaining full \texttt{parent2} provenance.
 
 \begin{table}[!t]
 \centering
@@ -424,7 +427,7 @@ Because each cell covers $n = 15$ hard tasks ($1$ task $= 6.7\,\mathrm{pp}$), th
 \label{fig:anth-cost}
 \end{figure}
 
-Table~\ref{tab:matrix} and Figures~\ref{fig:matrix-ab}--\ref{fig:anth-cost} yield four sharp empirical findings:
+The 4-model $\times$ 5-harness matrix (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}) surfaces four empirical findings:
 
 \begin{enumerate}[leftmargin=*,nosep]
   \item \textbf{Anthropic prompt-cache telemetry reverses the Turn-0 prompt myth:} Across 120 Anthropic trials, all four harnesses achieve $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates. Because Anthropic cache reads cost $\$0.20$/1M ($100\times\text{--}200\times$ cheaper than $\$20\text{--}\$40$/1M output tokens), \textbf{output and thinking tokens explain $>95\%$ of total cost variance ($r = +0.978$, $p < 10^{-70}$)}. By contrast, Turn-0 system-prompt size is uncorrelated with spend ($r = +0.027$, $p = 0.78$), even though \texttt{claude-code} ($18.9\mathrm{K}$) and \texttt{prime-agent} ($13.3\mathrm{K}$) carry $6\times\text{--}9\times$ larger initial prompts than \texttt{git-harness} ($2.1\mathrm{K}$) and \texttt{pi} ($2.8\mathrm{K}$). Timeout tail-risk dominates waste: on Opus 5.5, \texttt{git-harness} achieves $13/15$ at $\$0.47$/pass ($23\%$ cheaper than \texttt{claude-code}'s $\$0.61$/pass and $13\%$ cheaper than \texttt{prime-agent}'s $\$0.54$/pass).
@@ -446,7 +449,7 @@ Auditing portable \texttt{session.bundle} and \texttt{profile.jsonl} traces acro
 
 \paragraph{Unpacked DAG case studies.}
 Appendix~\ref{app:traces} reproduces real unpacked commit graphs from \texttt{session.bundle} alongside cross-harness side-by-side forensics:
-(1) \textbf{\code{winning-avg-corewars}} shows three concurrent isolated subagents (\code{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens across separate branches before merging via three dual-parent \code{subagent-merge} commits (\code{869c43da}, \code{64a967aa}, \code{42c612eb}), keeping parent context under $13.5\mathrm{K}$ tokens; and
+(1) \textbf{\code{winning-avg-corewars}} spawns three concurrent subagents (\code{strategy-a/b/c}) that consume $1.18\mathrm{M}$ worker tokens across isolated branches before merging via three dual-parent \code{subagent-merge} commits (\code{869c43da}, \code{64a967aa}, \code{42c612eb}), keeping parent context under $13.5\mathrm{K}$ tokens; and
 (2) \textbf{\code{path-tracing-reverse}} shows $243$ steps ($247$ commits) maintaining $99.3\%$ live KV-cache hit rate, committing a dual-parent compaction anchor (\texttt{c5a8756c}) at Step~224 that drops context from $160.0\mathrm{K} \to 1.5\mathrm{K}$ tokens, followed by $2\text{--}4\,\mathrm{ms}$ FTS5 \texttt{recall} queries on Steps~239 and~241.
 
 % ======================================================================
