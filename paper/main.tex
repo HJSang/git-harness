@@ -519,25 +519,15 @@ Looking ahead, pairing \texttt{git-harness}'s Git governance substrate with esca
 Every Terminal-Bench v2.1 run exports a portable Git bundle (\texttt{session.bundle}) inspectable with standard Git commands. Below are exact excerpts from real runs discussed in Section~\ref{sec:evaluation}.
 
 \paragraph{A.1 Parallel Subagent Squash-Merge DAG (\code{winning-avg-corewars}).}
-On Step~2, the parent spawned three concurrent worktree subagents (\texttt{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens before serializing three dual-parent \texttt{subagent-merge} commits onto \code{refs/harness/sessions/main}:
-\begin{lstlisting}
-$ git log --all --graph --oneline --decorate
-* 23a0d7c0 (refs/harness/sessions/main) Step 8 (13.5K tok, PASS)
-* ... (Steps 3..7)
-* 246a9550 Step 2 (4.8K tok)
-*   42c612eb squash(strategy-c) [parents: 64a967aa, 24638448]
-|\
-| * 24638448 (refs/harness/agents/strategy-c) 525.5K worker tok
-* |   64a967aa squash(strategy-a) [parents: 869c43da, fca59711]
-|\ \
-| * | fca59711 (refs/harness/agents/strategy-a) 623.4K worker tok
-* | |   869c43da squash(strategy-b) [parents: 2f029c58, cb453b26]
-|\ \ \
-| * | | cb453b26 (refs/harness/agents/strategy-b) 32.8K worker tok
-|/ / /
-* 2f029c58 Step 1 (1.4K tok)
-\end{lstlisting}
-Walking \texttt{git rev-list --first-parent refs/harness/sessions/main} traverses only \texttt{2f029c58} $\to$ \texttt{869c43da} $\to$ \texttt{64a967aa} $\to$ \texttt{42c612eb} $\to$ \texttt{246a9550} $\to \dots \to$ \texttt{23a0d7c0}, excluding all $1.18\mathrm{M}$ worker tokens from the parent KV-cache.
+On Step~2, the parent spawned three concurrent worktree subagents (\texttt{strategy-a/b/c}) consuming $1.18\mathrm{M}$ worker tokens across isolated branches before serializing three dual-parent \texttt{subagent-merge} commits onto \code{refs/harness/sessions/main} (Figure~\ref{fig:dag-trace}).
+Walking \texttt{git rev-list --first-parent refs/harness/sessions/main} traverses only the solid top spine (\texttt{2f029c58} $\to$ \texttt{869c43da} $\to$ \texttt{64a967aa} $\to$ \texttt{42c612eb} $\to$ \texttt{246a9550} $\to \dots \to$ \texttt{23a0d7c0}), excluding all $1.18\mathrm{M}$ worker tokens from the parent KV-cache while retaining full provenance via \texttt{parent2}.
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=\linewidth]{fig_dag_trace.pdf}
+\caption{\textbf{Unpacked Git DAG from \code{winning-avg-corewars} (\texttt{session.bundle}).} Three isolated worktree subagents fork from Step~1, consume $1.18\mathrm{M}$ worker tokens, and join the main session via serialized dual-parent squash-merge commits. Prompt projection follows only the solid \texttt{--first-parent} spine ($\le 13.5\mathrm{K}$ tokens), while dashed \texttt{parent2} edges preserve complete worker history in Git.}
+\label{fig:dag-trace}
+\end{figure}
 
 \paragraph{A.2 Dual-Parent Auto-Compaction + Cold Recall (\code{path-tracing-reverse}).}
 At Step~224 (\texttt{0e7f13ce}), active prompt context reached $160.0\mathrm{K}$ tokens ($99.3\%$ cumulative KV-cache hit rate). Layer~1 committed compaction anchor \texttt{c5a8756c}, resetting Step~225 (\texttt{a47a34b9}) to $1.5\mathrm{K}$ tokens; Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FTS5 \texttt{recall} in $4\,\mathrm{ms}$ and $2\,\mathrm{ms}$ to recover archived pre-compaction details:
