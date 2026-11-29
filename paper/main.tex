@@ -23,7 +23,7 @@
 \emergencystretch=2.5em
 \newcommand{\code}[1]{\nolinkurl{#1}}
 
-\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
 \newtheorem{invariant}{Invariant}
 
 \definecolor{codebg}{HTML}{F4F5F6}
@@ -165,9 +165,9 @@ On read-only steps (\texttt{read}, \texttt{recall}, non-mutating \texttt{history
 Every turn commit on \code{refs/harness/sessions/<id>} stores a tree containing \texttt{turn/events.jsonl}, \texttt{turn/state.json}, \texttt{workspace/} (the exact post-step working tree), and \texttt{summary.md} (on \texttt{compact} and \texttt{subagent-merge} commits), annotated with structured Git trailers (\texttt{Harness-Kind}, \texttt{Agent-Id}, \texttt{Model}, \texttt{Tokens-In}, \texttt{Tokens-Out}, \texttt{Cache-Read}, \texttt{Workspace-Tree}).
 Because conversation and files share one immutable commit, \texttt{history(\{action:"rewind", targetSha\})} atomically restores both while preserving the abandoned branch under \code{refs/harness/abandoned/*}.
 
-\begin{theorem}[First-Parent KV-Cache Prefix Invariance]
+\begin{proposition}[First-Parent KV-Cache Prefix Invariance]
 Let $H_t$ be the tip of \code{refs/harness/sessions/<id>} after step $t$, and let $\Pi(H_t)$ be the message list produced by walking \texttt{git} \texttt{rev-list} \texttt{--first-parent} from $H_t$ back to the nearest \texttt{Harness-Kind: compact} ancestor (or root). For every non-compacting step $t \to t+1$, including steps that spawn, squash-merge, or drop arbitrary subagents via \texttt{parent2}, $\Pi(H_t)$ is a byte-identical prefix of $\Pi(H_{t+1})$.
-\end{theorem}
+\end{proposition}
 
 \begin{proof}[Proof Sketch]
 Turn commits set \texttt{parent1} $= H_t$ and append only new events; \texttt{subagent-merge} commits set \texttt{parent1} $= H_t$ and \texttt{parent2} $= S_{\text{tip}}$. Because $\Pi$ traverses only \texttt{parent1} and existing Git commits are immutable, earlier serialized messages never change, guaranteeing maximal prefix reuse on inference engines supporting KV-cache prefix caching.
@@ -490,7 +490,7 @@ Git Context Controller (GCC)~\citep{wu2025gcc} models agent memory using Git met
 
 \paragraph{Context compression and KV-cache economics.}
 ACE~\citep{zhang2026ace} evolves itemized context playbooks to prevent context collapse, while Lindenbauer et al.~\citep{lindenbauer2025complexity} show that simple observation masking matches LLM summarization at lower cost.
-\texttt{git-harness}'s \texttt{blob://<sha>} offloading combines lossless observation masking with content-addressed retrieval, and our \texttt{--first-parent} projection theorem guarantees prefix stability purely at the harness layer across any provider supporting prefix caching.
+\texttt{git-harness}'s \texttt{blob://<sha>} offloading combines lossless observation masking with content-addressed retrieval, and our \texttt{--first-parent} projection property guarantees prefix stability purely at the harness layer across any provider supporting prefix caching.
 
 \paragraph{Evaluation rigor for coding agents.}
 Terminal-Bench~\citep{merrill2026terminalbench} provides realistic containerized CLI tasks, while HAL~\citep{kapoor2026hal} and the Agentic Benchmark Checklist (ABC)~\citep{zhu2025abc} establish standards for cost-normalized evaluation, paired significance testing, and transparent reporting, practices we apply throughout Section~\ref{sec:evaluation}.
