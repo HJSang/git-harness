@@ -2,7 +2,7 @@
 
 A first-principles coding agent harness where **Git is a first-class resident**—not a bolted-on tool. Zero npm dependencies, running directly on Node.js (`>= 22.18` / `24`).
 
-> **Technical Report:** [*Git as a First-Class Agent Substrate: A Co-Atomic, Prefix-Invariant Harness for Long-Horizon Coding Agents*](./paper/git-harness-paper.pdf) ([LaTeX source & reproducible figures](./paper/))
+> **Technical Report:** [*Everything Is a Commit: `git-harness`, a Git-Native Coding Agent Harness*](./paper/git-harness-paper.pdf) ([LaTeX source & reproducible figures](./paper/))
 
 ## Core Thesis
 
