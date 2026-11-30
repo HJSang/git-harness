@@ -1,44 +1,50 @@
 # git-harness
 
-A first-principles coding agent harness where **Git is a first-class resident**—not a bolted-on tool. Zero npm dependencies, running directly on Node.js (`>= 22.18` / `24`).
+An open-source, zero-dependency coding agent harness built directly on Git's content-addressed object model and plumbing. Runs natively on Node.js (`>= 22.18` / `24`).
 
-> **Technical Report:** [*Everything Is a Commit: `git-harness`, a Git-Native Coding Agent Harness*](./paper/git-harness-paper.pdf) ([LaTeX source & reproducible figures](./paper/))
+> **Technical Report:** [*Everything Is a Commit: `git-harness`, a Git-Native Coding Agent Harness*](./paper/main.pdf) ([LaTeX source & reproducible figures](./paper/))
 
 ## Core Thesis
 
-Modern coding agent harnesses repeatedly reinvent partial versions of Git across disconnected subsystems:
+Production coding agent harnesses repeatedly reinvent five subsets of version control across disconnected stores:
 
-- **Tree-structured session logs** → a custom commit DAG
-- **Pre-edit file checkpoints & rewind** → custom tree snapshots
-- **Compaction & cold recall** → append-only history + projected views
-- **Subagent worktrees** → isolated code branches disconnected from conversation state
-- **Versioned skills & persistent memory** → unversioned markdown folders
+- **Tree-structured session logs** → an immutable commit DAG (`refs/harness/sessions/*`)
+- **Pre-edit file checkpoints & rewind** → private `GIT_INDEX_FILE` shadow trees committed atomically per turn
+- **Context compaction & cold recall** → append-only `--first-parent` projection, content-addressed `blob://` offloading, and disposable SQLite FTS5 search
+- **Subagent worktrees** → linked worktrees on `refs/harness/agents/*` joined via second-parent merge commits
+- **Versioned skills & persistent memory** → gated commits on `refs/harness/memory` and `refs/harness/skills` with provenance links
 
-`git-harness` unifies all of these onto Git's native content-addressed object model (blobs, trees, commits, shadow refs, worktrees, and notes) while keeping the user's normal branches and `git status` completely clean.
+`git-harness` maps all five onto Git's native object database while keeping the user's normal branches and `git status` completely clean.
 
 ---
 
 ## Performance & Benchmarks
 
-### 1. Terminal-Bench v2.1 (89 Tasks — Clean Full Sweeps: `git-harness` vs. `pi v0.83.0`)
+### 1. Terminal-Bench v2.1 Full Sweep (89 Tasks, `k = 1`)
 
-Evaluated on the full `terminal-bench/terminal-bench-2-1` suite (**89 tasks**, `k = 1`) using an identical OpenAI-compatible reasoning model endpoint (`reasoning_effort = high`, `max_tokens = 32768`) and Harbor sandbox runner. Full breakdown in [BENCHMARK_TB21.md](./BENCHMARK_TB21.md).
+Evaluated on the full `terminal-bench/terminal-bench-2-1` suite (**89 tasks**, `k = 1`) using an identical OpenAI-compatible reasoning endpoint (`reasoning_effort = high`) and Harbor sandboxes. Full breakdown in [BENCHMARK_TB21.md](./BENCHMARK_TB21.md) and [paper/main.pdf](./paper/main.pdf).
 
-| Metric | `pi v0.83.0` | `git-harness v0.5` | `git-harness v0.7.1` (Clean Full Sweep) |
+| Metric | `pi` | `git-harness` (initial, subagents on) | `git-harness` (latest, `--no-subagents --python-repl`) |
 | :--- | :---: | :---: | :---: |
-| **Tasks Passed (Full-Sweep Pass@1)** | `76 / 89` (`85.39%`) | `70 / 89` (`78.65%`) | **`72 / 89` (`80.90%`)** *(McNemar `p = 0.455`)* |
-| **Weighted Live KV-Cache Hit Rate** | `93.77%` | `97.35%` | **`97.40%` (`+3.63%` vs `pi`)** |
-| **Git Checkpoint Overhead (Med / Mean)** | — | `0.206%` / `1.162%` | **`0.176%` / `0.585%`** |
-| **Portable `session.bundle` Survival** | — | `84 / 89` (`73.4 KB` med) | **`89 / 89` (`100%`, `62.9 KB` med)** |
+| **Tasks Passed (Pass@1)** | `76 / 89` (`85.39%`) | `72 / 89` (`80.90%`) | **`79 / 89` (`88.76%`)** *(McNemar `p = 0.549`)* |
+| **Agent Duration (Median / Mean)** | `72.9s` / `231.2s` | `124.9s` / `366.5s` | **`68.5s` / `194.6s`** |
+| **Est. API Cost (Median / Mean, 10:1 cache)** | `$0.141` / `$0.282` | `$0.219` / `$0.519` | `$0.150` / **`$0.238`** (`-15.8%` mean) |
+| **Weighted Live KV-Cache Hit Rate** | `93.71%` | `97.40%` | `94.08%` *(Wilcoxon `p = 0.525`)* |
+| **Git Checkpoint Overhead (Median / Mean)** | — | `0.176%` / `0.585%` | **`0.545%` / `1.248%`** |
+| **Portable `session.bundle` Survival** | — | **`89 / 89` (`100%`)** | **`89 / 89` (`100%`, `42.5 KB` med)** |
 
-*(Targeted failure re-runs during `v0.6 → v0.7.1` development reached a multi-run union of `81/89 = 91.01%`; the clean unconditioned `v0.7.1` full sweep above avoids selection bias and shows statistical parity with `pi v0.83.0` while delivering higher KV-cache hit rate and 100% portable Git forensic bundles.)*
+### 2. Multi-Model × Cross-Harness Evaluation (15 Hard TB v2.1 Tasks, `high` effort)
 
-**Standout Real-World Telemetry Highlights:**
-- **KV-Cache Stability:** `97.40%` weighted live KV-cache hit rate across all 89 tasks (`+3.63%` over `pi v0.83.0`), peaking at `99.3%` on a 243-step run (`path-tracing-reverse`) where dual-parent auto-compaction dropped active context from **`160.0K → 1.5K` tokens** while cold `recall` retrieved archived facts in `2–4 ms`.
-- **Negligible Git Overhead & 100% Bundle Survival:** `0.176%` median Git checkpoint overhead (`0.585%` mean, `62.9 KB` median bundle), with **`89/89` (`100%`)** of runs preserving valid `session.bundle` artifacts even on hard timeouts. Detached VM-disk excludes shrank `qemu-alpine-ssh` from **`968 MB → 12.0 KB`** (`21.99% → 0.05%` Git overhead; passed while `pi` failed).
-- **Forensic Fix Gains in Clean Full Sweep:** `chess-best-move` passed in **`39.4s`** (`4.2×` faster than `pi`'s `166s`), `crack-7z-hash` passed in **`345.5s`** (`pi` timed out at `1800s`), `feal-differential-cryptanalysis` passed in **`216.6s`** (`6.6×` faster than `v0.5`'s `1440s`), and `gpt2-codegolf` & `merge-diff-arc-agi-task` both flipped `FAIL → PASS`.
+| Model (`high`) | `git-harness` | `claude-code` | `prime-agent 0.10.5` | `pi 1.7.0` | `codex 0.77.0` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Claude Opus 5.5** | **`14/15` (`93.3%`, `0` TO)** | `13/15` (`86.7%`, `0` TO) | `13/15` (`86.7%`, `1*` TO) | `12/15` (`80.0%`, `0` TO) | — |
+| **Claude Fable 5.2** | `13/15` (`86.7%`, `0` TO) | **`14/15` (`93.3%`, `1` TO)** | `12/15` (`80.0%`, `0` TO) | `12/15` (`80.0%`, `2*` TO) | — |
+| **DeepSeek v4.1** | **`12/15` (`80.0%`, `2*` TO)** | — | `10/15` (`66.7%`, `0` TO) | `9/15` (`60.0%`, `1` TO) | `4/15` (`26.7%`, `4` TO) |
+| **GLM 5.3** | `7/15` (`46.7%`, `2` TO) | — | **`8/15` (`53.3%`, `2` TO)** | `7/15` (`46.7%`, `2` TO) | `6/15` (`40.0%`, `5` TO) |
 
-### 2. Controlled P1 Ablation Scorecard (`npm run eval`)
+*(\*Includes timeout trials whose final workspace still passed pytest verification. See [paper/main.pdf](./paper/main.pdf) for cost, latency, and failure-mode breakdowns.)*
+
+### 3. Synthetic P1 Ablation Scorecard (`npm run eval`)
 
 | ID | Metric | `git-harness` | Baseline | Target | Status |
 | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -47,7 +53,7 @@ Evaluated on the full `terminal-bench/terminal-bench-2-1` suite (**89 tasks**, `
 | `P1-RECALL` | Cold Recall Precision (after 3 compactions) | **`100%` (`10/10`)** | `10%` (`1/10` active-only) | `>= 90%` | PASS |
 | `P1-HANDOFF` | Subagent Handoff Compression Ratio | **`3.0%`** (`156/5,250` chars) | `100.0%` (raw inline) | `< 10%` + lossless `parent2` | PASS |
 
-### 3. Git Plumbing Latency Benchmark (`npm run bench`)
+### 4. Git Plumbing Latency Benchmark (`npm run bench`)
 
 Measured on a live Git repository with **10,000 tracked files + 500 ignored files** over 20 turns:
 
@@ -168,10 +174,10 @@ Requires **Node.js >= 22.18** (Node 24 recommended) and `git`. Zero `npm install
 ### 1. Run Tests, Ablations & Latency Benchmark
 
 ```bash
-# Full unit + E2E test suite (43 tests)
+# Full unit + E2E test suite (47 tests)
 npm test
 
-# P1 controlled ablation scorecard
+# P1 synthetic ablation scorecard
 npm run eval
 
 # 10,000-file Git shadow-index latency benchmark
@@ -215,6 +221,9 @@ node src/cli/main.ts \
   --auto-compact-tokens 160000 \
   --offload-bytes 8192 \
   --time-budget-sec 900 \
+  --step-timeout-sec 300 \
+  --python-repl \
+  --no-subagents \
   --profile /tmp/profile.jsonl \
   --bundle-out /tmp/session.bundle \
   run -- "Fix the failing unit tests and summarize the root cause"
@@ -307,7 +316,7 @@ console.log(result.commitSha, result.stopReason, result.assistantText);
 
 - `src/git-store/` — **Layer 0**: pure Git object/ref plumbing, persistent shadow index, detached `--git-dir` with automatic large-file/unborn-repo guards, worktrees, notes, plus `InMemoryObjectStore`.
 - `src/session/` — **Layer 1**: turn DAG, co-atomic rewind, dual-parent compaction anchors, KV-cache-preserving `project()`, and `history` tool (`log`, `branches`, `show`, `diff`, `rewind`).
-- `src/runtime/` — **Layer 2**: minimal 4-tool loop (`read`, `write`, `edit`, `bash`) with wave-parallel execution, multimodal image `read`, `blob://` & `commit://` reading, graceful `maxSteps` synthesis handoff, `RuntimeHook`s (`StuckLoopHook`, `ApprovalHook`), zero-dep streaming OpenAI/Anthropic/Mock adapters, and Pi-compatible `models.json` loader.
+- `src/runtime/` — **Layer 2**: minimal 4-tool loop (`read`, `write`, `edit`, `bash`) with wave-parallel execution, optional persistent `python_repl` tool (`--python-repl`), per-step streaming watchdog (`--step-timeout-sec`), multimodal image `read`, `blob://` & `commit://` reading, graceful `maxSteps` synthesis handoff, `RuntimeHook`s (`StuckLoopHook`, `WorkspaceDiffHook`, `ApprovalHook`), zero-dep streaming OpenAI/Anthropic/Mock adapters, and Pi-compatible `models.json` loader.
 - `src/orchestrator/` — **Layer 3** *(optional)*: Git-native subagent `spawn`/`review`/`integrate` (`squash`, provenance-only merge, `cherry-pick`, `drop`) + `ExternalCliRunner` meta-harness adapter.
 - `src/memory/` — **Layer 4** *(optional)*: persistent `refs/harness/memory`, P0-10 anti-poisoning promotion gates, disposable SQLite FTS5 `RecallIndex` (`node:sqlite`) indexing all active/archived/abandoned refs with content-addressed `ensureFresh()`, and pluggable `recall` tool / pinned-memory hook.
 - `src/skills/` — **Layer 4** *(optional)*: Git-native versioned skills (`refs/harness/skills` + FS discovery), `skill://<name>/SKILL.md` progressive disclosure, and anti-poisoning promotion gates.

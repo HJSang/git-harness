@@ -9,16 +9,15 @@
 
 Each row below is a clean, independent full 89-task sweep under identical model and timeout settings (zero targeted-rerun selection bias):
 
-| Metric | `pi v0.83.0` | `git-harness v0.5` | `git-harness v0.7.1` (Full Sweep) |
-| :--- | :---: | :---: | :---: |
-| **Tasks Passed (Clean Full-Sweep Pass@1)** | `76 / 89` (`85.39%`) | `70 / 89` (`78.65%`) | **`72 / 89` (`80.90%`)** |
-| **McNemar Exact Two-Sided `p` vs `pi`** | — | `p = 0.238` (`6` vs `12`) | **`p = 0.455`** (`6` vs `10`) |
-| **Agent Duration (Median / Mean)** | `72.9s` / `231.2s` | `103.1s` / `356.7s` | `124.9s` / `366.5s` |
-| **Steps per Task (Median / Mean)** | `10.0` / `13.7` | `11.0` / `25.3` | `12.0` / `25.4` |
-| **Weighted Live KV-Cache Hit Rate** | `93.77%` | `97.35%` | **`97.40%` (`+3.63%`)** |
-| **Git Checkpoint Overhead (Median / Mean)** | — | `0.206%` / `1.162%` | **`0.176%` / `0.585%`** (`2×` lower mean) |
-| **Portable `session.bundle` Survival** | — | `84 / 89` (`73.4 KB` med) | **`89 / 89` (`100%`, `62.9 KB` med)** |
-| **Git-Native Tool Usage (89 Tasks)** | — | `34` sub · `99` blob · `6` rec · `2` hist | `30` sub · `98` blob · `4` rec · **`18` hist (`9×`)** |
+| Metric | `pi` | `git-harness v0.5` | `git-harness v0.7.1` (subagents on) | `git-harness` (latest, `--no-subagents --python-repl`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Tasks Passed (Full-Sweep Pass@1)** | `76 / 89` (`85.39%`) | `70 / 89` (`78.65%`) | `72 / 89` (`80.90%`) | **`79 / 89` (`88.76%`)** |
+| **McNemar Exact Two-Sided `p` vs `pi`** | — | `p = 0.238` (`6` vs `12`) | `p = 0.455` (`6` vs `10`) | **`p = 0.549`** (`7` vs `4`) |
+| **Agent Duration (Median / Mean)** | `72.9s` / `231.2s` | `103.1s` / `356.7s` | `124.9s` / `366.5s` | **`68.5s` / `194.6s`** |
+| **Est. API Cost (Median / Mean, 10:1 cache)** | `$0.141` / `$0.282` | — | `$0.219` / `$0.519` | `$0.150` / **`$0.238`** |
+| **Weighted Live KV-Cache Hit Rate** | `93.71%` | `97.35%` | `97.40%` | `94.08%` *(Wilcoxon `p = 0.525`)* |
+| **Git Checkpoint Overhead (Median / Mean)** | — | `0.206%` / `1.162%` | `0.176%` / `0.585%` | **`0.545%` / `1.248%`** |
+| **Portable `session.bundle` Survival** | — | `84 / 89` (`73.4 KB` med) | `89 / 89` (`100%`, `62.9 KB` med) | **`89 / 89` (`100%`, `42.5 KB` med)** |
 
 **Key Clean-Sweep Highlights (`v0.5 → v0.7.1`):**
 - **Gained `+7` tasks in full sweep:** `break-filter-js-from-html`, `chess-best-move` (`39.4s` vs `pi`'s `166s`), `crack-7z-hash` (`345.5s` where `pi` timed out at `1800s`), `gcode-to-text`, `gpt2-codegolf` (PASS!), `merge-diff-arc-agi-task` (`162.9s`), and `model-extraction-relu-logits`.

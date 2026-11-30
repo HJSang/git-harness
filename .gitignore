@@ -5,3 +5,13 @@ dist/
 
 __pycache__/
 *.pyc
+
+# LaTeX build artifacts & local arXiv archive
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/arxiv_submission.tar.gz
