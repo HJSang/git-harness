@@ -416,7 +416,7 @@ Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this ma
 
 \begin{table}[!t]
 \centering
-\caption{Four-model evaluation across five harnesses (four per model, $16$ cells $\times 15 = 240$ matrix trials, plus $31$ post-fix \texttt{git-harness} validation trials) on 15 hard Terminal-Bench v2.1 tasks. \textbf{TO}: container timeouts; \textbf{Med T0}: median Turn-0 input tokens; \textbf{W-Cache}: weighted prompt-cache hit rate. \texttt{codex 0.77.0} chat mode did not emit per-turn token counts (marked \texttt{---}). Anthropic dollar costs use effective unit rates inferred from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write; see Limitations).}
+\caption{Four-model evaluation across five harnesses (four per model, $16$ cells $\times 15 = 240$ matrix trials, plus $31$ wire-protocol validation trials and $30$ latest-runtime Anthropic trials) on 15 hard Terminal-Bench v2.1 tasks. \textbf{TO}: container timeouts; \textbf{Med T0}: median Turn-0 input tokens; \textbf{W-Cache}: weighted prompt-cache hit rate. \texttt{codex 0.77.0} chat mode did not emit per-turn token counts (marked \texttt{---}). Anthropic dollar costs use effective unit rates inferred from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write; see Limitations).}
 \label{tab:matrix}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}llcccccccr@{}}
