@@ -594,7 +594,6 @@ It also lowers mean runtime ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) and m
 Across 240 cross-harness trials spanning four frontier models and five harnesses, git-harness reaches $14/15$ on Opus 5.5, $13/15$ on Fable 5.2, $12/15$ on DeepSeek v4.1, and $7/15$ on GLM 5.3 with zero Anthropic timeouts.
 On Fable 5.2, it spends more per pass than leaner baselines because of longer thinking traces.
 Our trajectories also yield three practical lessons: eager Turn-0 subagent delegation hurts accuracy and cost, output tokens and timeout tail-risk govern Anthropic spend, and portable forensics expose wire-protocol bugs that otherwise hide behind fixed-model scores.
-Next, we plan to pair this Git substrate with escalation-triggered subagents and multi-seed evaluation on untouched held-out benchmarks.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
