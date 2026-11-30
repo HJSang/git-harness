@@ -27,3 +27,26 @@ export {
   type SubagentOrchestratorOptions,
 } from "./orchestrator.ts";
 export { createSubagentTool, type SubagentToolOptions } from "./plugins.ts";
+export {
+  CollaborationStore,
+  ISSUE_REF_PREFIX,
+  REVIEW_STREAM_REF_PREFIX,
+  issueRef,
+  reviewApprovalGate,
+  reviewStreamRef,
+  type CommentThread,
+  type IssueComment,
+  type IssueEvent,
+  type IssueRecord,
+  type IssueStatus,
+  type MergeReadiness,
+  type ReviewStreamEvent,
+  type ReviewSubmission,
+  type ReviewVerdict,
+  type ThreadComment,
+} from "./collaboration.ts";
+export {
+  createIssueTool,
+  createReviewTool,
+  type CollabToolOptions,
+} from "./collab-tools.ts";
