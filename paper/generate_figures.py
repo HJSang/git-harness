@@ -176,7 +176,7 @@ if os.path.exists(abl_path):
         ax1.text(b.get_x() + b.get_width() / 2, p + 1.8, lbl, ha="center", va="bottom", fontsize=7.2, fontweight="bold")
     ax1.set_ylim(0, 114)
     ax1.set_ylabel("Pass@1 on 15 Hard Tasks (%)")
-    ax1.set_title("(a) Accuracy & Timeouts (Causal Ablation)")
+    ax1.set_title("(a) Accuracy & Timeouts (Single-Seed Ablation)")
 
     bars2 = ax2.bar(disp, med_cost, color=cols, width=0.56, edgecolor="#1e293b", lw=0.6)
     for b, c, md in zip(bars2, med_cost, mean_dur):

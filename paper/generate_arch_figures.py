@@ -133,8 +133,8 @@ tiers = [
     (
         0.260, "#eff6ff", "#2563eb",
         "L1: Active Context",
-        "--first-parent\nprojected prompt\n(97.4% live KV-cache)",
-        "Append-only prefix +\ndual-parent compact"
+        "--first-parent\nprojected prompt\n(append-only prefix)",
+        "Immutable prefix +\ndual-parent compact"
     ),
     (
         0.525, "#faf5ff", "#7c3aed",

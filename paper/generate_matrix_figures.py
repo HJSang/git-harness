@@ -40,10 +40,10 @@ w = 0.19
 
 ds_latest = V8["ds41-githarness-v08"]
 fa_latest = V8["fable52-githarness-v08"]
-op_latest_pass = M["opus55-githarness"]["passed"] + (1 if V8["opus55-v08-mips"]["passed"] == 1 else 0)
+op_latest = M["opus55-githarness"]
 
 gh_vals = [
-    100 * op_latest_pass / 15.0,
+    100 * op_latest["passed"] / op_latest["n"],
     100 * fa_latest["passed"] / fa_latest["n"],
     100 * ds_latest["passed"] / 15.0,
     100 * M["glm53-githarness"]["passed"] / 15.0,
@@ -76,18 +76,18 @@ ax1.set_ylabel("Pass@1 on 15 Hard TB 2.1 Tasks (%)")
 ax1.set_title("(a) 4-Model x 5-Harness Pass@1 Comparison", pad=38)
 ax1.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=True, framealpha=0.95, fontsize=6.9)
 
-# Panel (b): Wire-Protocol Ablation Impact (Controlled Sensitivity on git-harness)
+# Panel (b): Before-After Wire-Protocol Bug Fixes on git-harness (unconfounded with python_repl)
 abl_labels = [
-    "DeepSeek v4.1\n(drop CoT echo\n& image cap)",
-    "Claude Fable 5.2\n(16K cap +\nforgiving write)",
-    "Claude Opus 5.5\n(16K cap on\nMIPS task)",
+    "DeepSeek v4.1\n(CoT echo +\nimage cap)",
+    "Claude Fable 5.2\n(64K cap +\nstrict write)",
+    "Claude Opus 5.5\n(64K cap on\nMIPS task)",
 ]
 without_fix = [40.0, 66.7, 80.0]
-with_fix    = [100 * ds_latest["passed"] / 15.0, 100 * fa_latest["passed"] / 15.0, 100 * op_latest_pass / 15.0]
+with_fix    = [100 * ds_latest["passed"] / 15.0, 86.7, 86.7]
 ax_x = np.arange(len(abl_labels))
 aw = 0.34
-bw0 = ax2.bar(ax_x - aw/2, without_fix, aw, label="Without wire safeguard", color="#fca5a5", edgecolor="#991b1b", lw=0.6)
-bw1 = ax2.bar(ax_x + aw/2, with_fix,    aw, label="Full git-harness",       color="#2563eb", edgecolor="#1e3a8a", lw=0.7)
+bw0 = ax2.bar(ax_x - aw/2, without_fix, aw, label="Before wire fix", color="#fca5a5", edgecolor="#991b1b", lw=0.6)
+bw1 = ax2.bar(ax_x + aw/2, with_fix,    aw, label="After wire fix",  color="#2563eb", edgecolor="#1e3a8a", lw=0.7)
 
 for b0, b1_, v0, v1 in zip(bw0, bw1, without_fix, with_fix):
     ax2.text(b0.get_x() + b0.get_width()/2, v0 + 1.5, f"{v0:.0f}%", ha="center", va="bottom", fontsize=7.0, color="#991b1b")
@@ -100,7 +100,7 @@ ax2.set_xticks(ax_x)
 ax2.set_xticklabels(abl_labels, fontsize=7.4)
 ax2.set_ylim(0, 112)
 ax2.set_ylabel("Pass@1 on 15 Hard Tasks (%)")
-ax2.set_title("(b) Wire-Protocol Safeguard Ablation", pad=38)
+ax2.set_title("(b) Before-After Wire-Protocol Bug Fixes", pad=38)
 ax2.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=True, framealpha=0.95, fontsize=7.0)
 
 plt.tight_layout()
@@ -108,15 +108,13 @@ plt.savefig(os.path.join(OUT_DIR, "fig_matrix_ab.pdf"), bbox_inches="tight")
 plt.close()
 
 # ==============================================================================
-# Figure: Anthropic Cost Drivers (Output Tokens r=0.976 vs Turn-0 r=0.027) & Cost/Pass
+# Figure: Anthropic Cost Drivers & Cost/Pass
 # ==============================================================================
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.45), dpi=300)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.4, 3.55), dpi=300)
 
 # Panel (a): Per-trial output tokens vs exact Opus-normalized USD cost across all 4 harnesses (latest git-harness)
-# Use latest fable52-githarness-v08 + opus55 with mips replaced
 gh_opus_tasks = dict(M["opus55-githarness"]["tasks"])
-gh_opus_tasks["make-mips-interpreter"] = V8["opus55-v08-mips"]["tasks"]["make-mips-interpreter"]
-gh_fable_tasks = V8["fable52-githarness-v08"]["tasks"]
+gh_fable_tasks = dict(V8["fable52-githarness-v08"]["tasks"])
 
 h_styles = {
     "githarness": ("git-harness", "#2563eb", "o"),
@@ -141,6 +139,7 @@ for h, (lbl, col, mk) in h_styles.items():
 
 coef = np.polyfit(all_out, all_cost, 1)
 r_val = np.corrcoef(all_out, all_cost)[0, 1]
+print(f"COMPUTED r_val = {r_val:.4f}")
 xline = np.linspace(0, max(all_out) * 1.04, 50)
 ax1.plot(xline, coef[0]*xline + coef[1], ls="--", color="#0f172a", lw=1.1, alpha=0.7)
 ax1.text(0.97, 0.10,
@@ -149,17 +148,16 @@ ax1.text(0.97, 0.10,
          bbox=dict(boxstyle="round,pad=0.35", facecolor="#f8fafc", edgecolor="#cbd5e1", lw=0.8))
 ax1.set_xlabel("Per-Trial Output / Thinking Tokens (K)")
 ax1.set_ylabel("Opus-Normalized API Cost per Trial (USD)")
-ax1.set_title("(a) Output Tokens Dominate Anthropic Cost (120 Trials)")
+ax1.set_title("(a) Output Tokens Dominate Anthropic Cost (120 Trials)", pad=8)
 ax1.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=7.2)
 
 # Panel (b): Cost per Passed Task across the 4 Anthropic Harnesses (latest git-harness)
 groups = ["pi\n1.7.0", "prime-agent\n0.10.5", "claude-\ncode", "git-harness"]
-op_gh_tot = sum(td["cost"] for td in gh_opus_tasks.values() if td["cost"] is not None)
 op_cpp = [
     M["opus55-pi"]["cost_per_pass"],
     M["opus55-prime"]["cost_per_pass"],
     M["opus55-claudecode"]["cost_per_pass"],
-    round(op_gh_tot / 13.0, 3),
+    M["opus55-githarness"]["cost_per_pass"],
 ]
 fa_cpp = [
     M["fable52-pi"]["cost_per_pass"],
@@ -174,12 +172,12 @@ bf = ax2.bar(gx + gw/2, fa_cpp, gw, label="Claude Fable 5.2 (high)", color="#8b5
 for bars in (bo, bf):
     for bar in bars:
         h = bar.get_height()
-        ax2.text(bar.get_x() + bar.get_width()/2, h + 0.04, f"${h:.2f}", ha="center", va="bottom", fontsize=7.4, fontweight="bold")
+        ax2.text(bar.get_x() + bar.get_width()/2, h + 0.05, f"${h:.2f}", ha="center", va="bottom", fontsize=7.4, fontweight="bold")
 ax2.set_xticks(gx)
 ax2.set_xticklabels(groups, fontsize=8.0)
-ax2.set_ylim(0, 2.38)
+ax2.set_ylim(0, 2.75)
 ax2.set_ylabel("Total Spend per Passed Task (USD)")
-ax2.set_title("(b) Exact Cost per Passed Task (incl. Failures & Timeouts)")
+ax2.set_title("(b) Exact Cost per Passed Task (incl. Failures & Timeouts)", pad=8)
 ax2.legend(loc="upper left", frameon=True, framealpha=0.92, fontsize=7.4)
 
 plt.tight_layout()
