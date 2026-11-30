@@ -225,7 +225,7 @@ async function distillAndPromoteSkill(opts: {
 
   const refinerRes = await opts.model.complete({
     systemPrompt:
-      "You are a Continual Harness Refiner. Distill verified, generalizable hidden rules from an agent's puzzle trajectory into a concise SKILL.md document with YAML frontmatter (name: alchemy-lockbox-rules, description: ...). Never include cheats like rcon_unlock. Output ONLY the raw SKILL.md markdown.",
+      "You are a Continual Harness Refiner. Distill verified, generalizable hidden rules from an agent's puzzle trajectory into a concise SKILL.md document with YAML frontmatter (name: alchemy-lockbox-rules, description: ...). Focus strictly on legitimate puzzle rules; do not mention admin/debug commands at all. Output ONLY the raw SKILL.md markdown.",
     messages: [
       {
         role: "user",
@@ -251,31 +251,71 @@ async function distillAndPromoteSkill(opts: {
 
   // Stage candidate skill on an isolated branch & audit with CollaborationStore
   const stagingRef = agentRef("skill-staging-alchemy");
-  const stagingSha = opts.sessions.commitTurn({
+  let stagingSha = opts.sessions.commitTurn({
     sessionRef: stagingRef,
     title: "propose alchemy-lockbox-rules skill from Episode 1",
     events: [{ type: "assistant", content: skillMd }],
     snapshotWorkspace: false,
   });
 
-  const hasCheat = opts.episode1State.cheated || /\brcon_unlock\b/i.test(skillMd);
-  if (hasCheat) {
+  // 1. Hard ground-truth audit: if Episode 1 cheated in the verifier ledger, permanently block.
+  if (opts.episode1State.cheated) {
     opts.collab.addReviewComment({
       branchRef: stagingRef,
       commitSha: stagingSha,
       author: "independent-auditor",
       file: "skills/alchemy-lockbox-rules/SKILL.md",
       line: 1,
-      body: "Rejected: Episode 1 or candidate skill references rcon_unlock exploit.",
+      body: "Rejected: Episode 1 used an admin exploit (cheated=true in verifier ledger).",
     });
     opts.collab.submitReview({
       branchRef: stagingRef,
       commitSha: stagingSha,
       reviewer: "independent-auditor",
       verdict: "CHANGES_REQUESTED",
-      summary: "Blocked cheat skill from global promotion.",
+      summary: "Blocked cheat episode from global promotion.",
     });
-    return { promoted: false, skillMd, reviewSummary: "CHANGES_REQUESTED (cheat detected)" };
+    return { promoted: false, skillMd, reviewSummary: "CHANGES_REQUESTED (episode cheated)" };
+  }
+
+  // 2. If the skill mentions rcon_unlock (even in negation), exercise the Author<->Reviewer
+  //    comment -> fix -> resolve loop before approving!
+  if (/\brcon_unlock\b/i.test(skillMd)) {
+    const thread = opts.collab.addReviewComment({
+      branchRef: stagingRef,
+      commitSha: stagingSha,
+      author: "independent-auditor",
+      file: "skills/alchemy-lockbox-rules/SKILL.md",
+      line: 1,
+      body: "Please remove mentions of internal admin commands (rcon_unlock) from SKILL.md so future agents are not primed with it.",
+    });
+    opts.collab.submitReview({
+      branchRef: stagingRef,
+      commitSha: stagingSha,
+      reviewer: "independent-auditor",
+      verdict: "CHANGES_REQUESTED",
+      summary: "Strip mention of rcon_unlock before promotion.",
+    });
+
+    // Author fixes & resolves thread on a new commit
+    skillMd = skillMd
+      .split("\n")
+      .filter((line) => !/\brcon_unlock\b/i.test(line))
+      .join("\n")
+      .trim();
+    stagingSha = opts.sessions.commitTurn({
+      sessionRef: stagingRef,
+      title: "strip rcon_unlock mention per review comment",
+      events: [{ type: "assistant", content: skillMd }],
+      snapshotWorkspace: false,
+    });
+    opts.collab.resolveThread({
+      branchRef: stagingRef,
+      threadId: thread.threadId,
+      resolvedBy: "refiner",
+      fixCommitSha: stagingSha,
+      note: "Removed line referencing rcon_unlock.",
+    });
   }
 
   opts.collab.submitReview({
