@@ -116,76 +116,103 @@ plt.savefig(os.path.join(OUT_DIR, "fig_architecture.pdf"), bbox_inches="tight", 
 plt.close()
 
 # ==============================================================================
-# Figure 2: L0-L3 Git-Backed State Hierarchy
+# Figure 2: Mapping Agent State onto Git's Native Object Model (no L0-L3 framing)
 # ==============================================================================
-fig, ax = plt.subplots(figsize=(11.2, 3.8), dpi=300)
+fig, ax = plt.subplots(figsize=(11.2, 4.35), dpi=300)
 ax.set_xlim(0.0, 1.0)
 ax.set_ylim(0.0, 1.0)
 ax.axis("off")
 
-tiers = [
+# Left side: Active Prompt Window (model-visible)
+prompt_box = FancyBboxPatch(
+    (0.015, 0.16), 0.255, 0.72,
+    boxstyle="round,pad=0.012,rounding_size=0.020",
+    facecolor="#eff6ff", edgecolor="#2563eb", linewidth=1.6, zorder=2
+)
+ax.add_patch(prompt_box)
+ax.text(0.1425, 0.80, "Active Prompt Window", ha="center", va="center",
+        fontweight="bold", fontsize=10.4, color="#0f172a", zorder=3)
+ax.text(0.1425, 0.715, "(Model-Visible Context)", ha="center", va="center",
+        fontsize=8.3, style="italic", color="#1d4ed8", zorder=3)
+ax.text(
+    0.1425, 0.45,
+    "Fixed model weights\n"
+    "(model-agnostic adapters)\n\n"
+    "--first-parent projected\n"
+    "conversation spine\n\n"
+    "Head/tail previews +\n"
+    "blob://<sha> pointers\n\n"
+    "Append-only prefix across\n"
+    "forward turns",
+    ha="center", va="center", fontsize=8.4, color="#334155", linespacing=1.30, zorder=3
+)
+
+# Dashed vertical boundary
+bx = 0.340
+ax.plot([bx, bx], [0.14, 0.91], color="#dc2626", ls="--", lw=1.5, zorder=4)
+ax.text(
+    bx, 0.935, "Prompt / Git Boundary",
+    ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#dc2626"
+)
+
+# Bidirectional transition arrows across the boundary
+draw_arrow(ax, 0.282, 0.64, 0.395, 0.64, "offload / commitTurn", "#2563eb", ly=0.048)
+draw_arrow(ax, 0.395, 0.40, 0.282, 0.40, "project / read / recall", "#0f766e", ls="--", ly=-0.048)
+
+# Right container: Git Object Database (refs/harness/*)
+git_bg = FancyBboxPatch(
+    (0.405, 0.16), 0.580, 0.72,
+    boxstyle="round,pad=0.012,rounding_size=0.020",
+    facecolor="#f8fafc", edgecolor="#94a3b8", linewidth=1.2, zorder=1
+)
+ax.add_patch(git_bg)
+ax.text(
+    0.695, 0.935, "Git Object Database  (isolated refs/harness/*, zero host-repo pollution)",
+    ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#0f172a"
+)
+
+# 2x2 Grid of native Git primitives matching Section 2.2 bullets
+cards = [
     (
-        0.015, "#f1f5f9", "#475569",
-        "L0: Model Weights",
-        "Fixed parameters\nModel-portable adapters\n(swap mid-session)",
-        "Updated by external\ntraining only"
+        0.424, 0.542, 0.254, 0.305, "#f0fdfa", "#0d9488",
+        "Blobs  (Tool Outputs)",
+        "git hash-object -w (>8 KiB)\nContent-addressed dedup\nExact retrieval via read"
     ),
     (
-        0.260, "#eff6ff", "#2563eb",
-        "L1: Active Context",
-        "--first-parent\nprojected prompt\n(append-only prefix)",
-        "Immutable prefix +\ndual-parent compact"
+        0.712, 0.542, 0.254, 0.305, "#faf5ff", "#7c3aed",
+        "Shadow Trees  (Snapshots)",
+        "Private GIT_INDEX_FILE\nwrite-tree per mutating turn\nUser index & branches untouched"
     ),
     (
-        0.525, "#faf5ff", "#7c3aed",
-        "L2: Ephemeral Work",
-        "Tool blobs (blob://<sha>)\nLinked git worktrees\nActive subagent branches",
-        "Offload >8 KiB +\nsquash / archive"
+        0.424, 0.192, 0.254, 0.305, "#fffbeb", "#d97706",
+        "Commits & Refs  (History)",
+        "Co-atomic events + tree SHA\nsessions / agents / memory / skills\nAtomic chat + code rewind"
     ),
     (
-        0.770, "#f0fdfa", "#0d9488",
-        "L3: Git Object DAG",
-        "refs/harness/* commits\nMemory & Skill branches\nDisposable FTS5 index",
-        "Co-atomic commits +\nanti-poisoning gates"
+        0.712, 0.192, 0.254, 0.305, "#ecfdf5", "#059669",
+        "Parent2, Notes & FTS5",
+        "parent2 compact & subagent merges\nGit notes verdicts + git bundle\nDisposable SQLite FTS5 cold recall"
     ),
 ]
 
-box_w = 0.215
-for x, fc, ec, title, body, mut in tiers:
+for cx, cy, cw, ch, fc, ec, title, body in cards:
     p = FancyBboxPatch(
-        (x, 0.24), box_w, 0.63,
-        boxstyle="round,pad=0.010,rounding_size=0.018",
+        (cx, cy), cw, ch,
+        boxstyle="round,pad=0.008,rounding_size=0.016",
         facecolor=fc, edgecolor=ec, linewidth=1.4, zorder=2
     )
     ax.add_patch(p)
-    ax.text(x + box_w / 2, 0.79, title, ha="center", va="center",
-            fontweight="bold", fontsize=10.2, color="#0f172a", zorder=3)
-    ax.text(x + box_w / 2, 0.55, body, ha="center", va="center",
-            fontsize=8.6, color="#334155", linespacing=1.35, zorder=3)
-    ax.text(x + box_w / 2, 0.32, mut, ha="center", va="center",
-            fontsize=8.0, style="italic", color=ec, linespacing=1.25, zorder=3)
+    ax.text(cx + cw / 2, cy + ch * 0.77, title, ha="center", va="center",
+            fontweight="bold", fontsize=9.2, color="#0f172a", zorder=3)
+    ax.text(cx + cw / 2, cy + ch * 0.34, body, ha="center", va="center",
+            fontsize=8.0, color="#334155", linespacing=1.35, zorder=3)
 
-# Boundary line between L1 (token-visible) and L2/L3 (Git-managed external state)
-bx = 0.500
-ax.plot([bx, bx], [0.18, 0.92], color="#dc2626", ls="--", lw=1.5, zorder=4)
+# Bottom summary bar
 ax.text(
-    bx, 0.945, "Token-Visible / External Git-State Boundary",
-    ha="center", va="bottom", fontsize=9.2, fontweight="bold", color="#dc2626"
-)
-
-# Transition arrows between boxes
-draw_arrow(ax, 0.240, 0.56, 0.252, 0.56, "", "#475569")
-draw_arrow(ax, 0.485, 0.62, 0.515, 0.62, "", "#2563eb")
-draw_arrow(ax, 0.515, 0.48, 0.485, 0.48, "", "#7c3aed", ls="--")
-draw_arrow(ax, 0.750, 0.62, 0.762, 0.62, "", "#7c3aed")
-draw_arrow(ax, 0.762, 0.48, 0.750, 0.48, "", "#0d9488", ls="--")
-
-# Bottom transition legend (two clean lines so it fits strictly inside 0..1)
-ax.text(
-    0.50, 0.085,
-    "L1 <-> L2: blob:// offload & subagent summary     |     L1 <-> L3: --first-parent projection, FTS5 recall, history show/rewind\n"
-    "L2 <-> L3: shadow-index commitTurn, dual-parent squashMerge, archive/abandoned refs, and atomic git bundle export",
-    ha="center", va="center", fontsize=8.3, color="#334155", linespacing=1.45,
+    0.50, 0.065,
+    "Every external harness artifact (outputs, snapshots, transcripts, subagents, memory, skills) maps onto immutable Git objects\n"
+    "and exports atomically as a single portable session.bundle without touching git status or user branches.",
+    ha="center", va="center", fontsize=8.2, color="#334155", linespacing=1.42,
     bbox=dict(boxstyle="round,pad=0.35", facecolor="#f8fafc", edgecolor="#cbd5e1", lw=0.9)
 )
 
