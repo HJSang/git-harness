@@ -70,7 +70,7 @@ Code is available at \url{https://github.com/HJSang/git-harness}.
 
 Modern coding agents pair a language model with a runtime harness to execute shell commands, edit files, and run tests~\citep{yang2024sweagent,wang2024openhands,karten2026primeagent}.
 Systems such as SWE-agent, OpenHands, Prime Agent, Claude Code, Pi, and Codex already solve realistic containerized engineering tasks~\citep{merrill2026terminalbench}.
-Viewed as a memory hierarchy (Figure~\ref{fig:state-hierarchy}), model weights form L0, active prompt context forms L1, ephemeral tool outputs and worker branches form L2, and durable trajectories, memories, and skills form L3~\citep{karten2026primeagent}.
+Across these systems, a harness must manage four distinct kinds of state beyond model weights: the active prompt window, ephemeral tool outputs and parallel worker sandboxes, durable conversation and file history, and cross-session memory or skills.
 
 Yet source-code audits show that production harnesses differ mainly in prompts and interfaces while repeatedly reinventing the same five state-heavy subsystems over disconnected stores (Table~\ref{tab:five-subsystems})~\citep{barbaste2026harness}.
 This fragmentation causes recurring failures.
@@ -117,7 +117,7 @@ Across 240 matrix trials spanning four frontier models and five harnesses (four 
 % ======================================================================
 
 We next describe the architecture of git-harness (Figure~\ref{fig:architecture}).
-We cover the six-layer structure and L0--L3 state hierarchy (\S\ref{sec:arch-overview}--\ref{sec:state-hierarchy}), shadow-index plumbing and first-parent projection (\S\ref{sec:git-core}), wave-parallel tools, blob offloading, and Git-native subagents (\S\ref{sec:runtime-orch}), exact retrieval of compacted history with gated memory and skills (\S\ref{sec:knowledge}), and four operational engineering lessons (\S\ref{sec:invariants}).
+We cover the six-layer structure and how agent state maps onto native Git objects (\S\ref{sec:arch-overview}--\ref{sec:state-hierarchy}), shadow-index plumbing and first-parent projection (\S\ref{sec:git-core}), wave-parallel tools, blob offloading, and Git-mediated subagent communication (\S\ref{sec:runtime-orch}), exact retrieval of compacted history with gated memory and skills (\S\ref{sec:knowledge}), and four operational engineering lessons (\S\ref{sec:invariants}).
 
 \begin{figure}[!t]
 \centering
@@ -126,28 +126,27 @@ We cover the six-layer structure and L0--L3 state hierarchy (\S\ref{sec:arch-ove
 \label{fig:architecture}
 \end{figure}
 
-\subsection{Architecture overview}
+\subsection{Six-layer acyclic architecture}
 \label{sec:arch-overview}
-git-harness separates \emph{information management} (Layers~0, 1, and~4) from \emph{computation management} (Layers~2 and~3) and \emph{interaction surfaces} (Layer~5).
-Information management governs what enters active prompt context, how workspace snapshots and conversation events are committed atomically, and what survives compaction, rewind, or restart.
-Computation management maps model tool calls onto wave-parallel local execution, sandboxed shell commands, and isolated Git-branched subagents.
+git-harness organizes its codebase into six strictly acyclic layers where lower layers never import higher ones: Git object storage (Layer~0), session commit DAGs and prompt projection (Layer~1), the core tool loop and hooks (Layer~2), multi-agent worktree orchestration (Layer~3), cold-recall indexing and versioned memory/skills (Layer~4), and CLI/RPC surfaces (Layer~5).
+Layers~3 and~4 plug into Layer~2 only through narrow tool and hook interfaces, keeping the default prompt compact when optional capabilities are disabled.
 The runtime has zero npm dependencies and runs natively on Node.js ($\ge 22.18$), using built-in SQLite for disposable cold-search indexing and system \texttt{git} for all object and ref persistence.
 
-\subsection{Information hierarchy and explicit state transitions}
+\subsection{Mapping agent state onto Git's object model}
 \label{sec:state-hierarchy}
-A single LLM call conditions only on fixed weights (L0) and its active token sequence (L1).
-Figure~\ref{fig:state-hierarchy} maps external state across four tiers separated by the token-visible boundary between L1 and L2/L3:
+A single LLM call conditions only on fixed weights and its active prompt window; everything else lives outside the model.
+Rather than inventing bespoke formats for each storage tier, git-harness maps every piece of external agent state onto a native Git primitive (Figure~\ref{fig:state-hierarchy}):
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{L0 (Model Weights):} Fixed at inference. Because commit trailers record model-agnostic conversation events, adapters (OpenAI-compatible, Anthropic, local vLLM/SGLang) can be swapped mid-session without migrating state.
-  \item \textbf{L1 (Active Context):} A deterministic projection of the session branch generated solely by walking first-parent links back to the newest compaction anchor.
-  \item \textbf{L2 (Ephemeral Working State):} Offloaded oversized tool outputs stored as immutable Git blobs, linked worktree directories, and active subagent branches. Values enter L1 only when explicitly read or summarized.
-  \item \textbf{L3 (Durable Git Object DAG):} Atomic turn commits, archived and abandoned branches, persistent memory and skill branches, Git review notes, and a disposable SQLite FTS5 index rebuildable deterministically from Git objects.
+  \item \textbf{Blobs (oversized tool outputs):} Large command outputs and logs are written directly to Git's content-addressed object database and replaced in the active prompt with a short preview plus a blob pointer.
+  \item \textbf{Trees (private workspace snapshots):} Each mutating turn captures the exact working directory through a private shadow index without touching the user's staging area or branches.
+  \item \textbf{Commits and Refs (sessions, subagents, memory, skills):} Conversation events and workspace trees share one immutable commit on isolated session, subagent, archived, memory, and skill branches, with model-agnostic trailers so adapters can be swapped mid-session.
+  \item \textbf{Second parents, Notes, and Bundles (provenance and portability):} Dual-parent merge commits link compacted or delegated history without polluting the first-parent prompt spine, Git notes attach verification verdicts, and a disposable SQLite FTS5 index rebuilds cold search directly from Git objects.
 \end{itemize}
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_state_hierarchy.pdf}
-\caption{\textbf{Git-backed L0--L3 state hierarchy.} Explicit transitions move information across the L1/L2 boundary without mutating prior prompt prefixes or polluting the host repository.}
+\caption{\textbf{Git-backed agent state organization.} Explicit transitions move data between the active prompt window and durable Git objects (blobs, shadow trees, commits, refs, and notes) without mutating prior prompt prefixes or polluting the host repository.}
 \label{fig:state-hierarchy}
 \end{figure}
 
@@ -185,6 +184,11 @@ Subagent orchestration follows four stages:
   \item \textbf{Review:} Runs shell verification gates inside the subagent's worktree and stores structured verdicts in Git review notes.
   \item \textbf{Integrate:} Serialized via a per-session lock to prevent ref races across parallel workers. Supports squash-merging (with three-way conflict checks, dual-parent provenance, and an optional provenance-only mode for research workers), cherry-picking, or dropping while archiving the branch tip.
 \end{enumerate}
+
+\paragraph{Boundary-only agent-to-agent communication.}
+Unlike harnesses that coordinate running workers through live message queues or shared chat buses~\citep{karten2026primeagent}, git-harness mediates agent-to-agent communication strictly at Git branch boundaries (spawn and integrate).
+Parent context and uncommitted files flow downward at spawn time; verification verdicts and compact summaries flow upward through Git notes and dual-parent merge commits, while archived worker branches remain searchable via cold recall even when dropped.
+This trades away mid-flight peer steering in exchange for zero parent KV-cache invalidation, race-free serialized merges, and complete commit-level auditability.
 
 \subsection{Exact retrieval of compacted history and gated memory/skills}
 \label{sec:knowledge}
@@ -465,12 +469,12 @@ Appendix~\ref{app:traces} reproduces real unpacked commit graphs from \texttt{se
 \paragraph{Coding agent harnesses and harness engineering.}
 SWE-agent~\citep{yang2024sweagent} formalized Agent-Computer Interfaces (ACIs), while OpenHands~\citep{wang2024openhands,openhands2025sdk} introduced a modular event-stream runtime and SDK.
 Recent empirical work formalizes harness engineering as a first-class discipline~\citep{barbaste2026harness,ning2026codeasharness,guo2026survey}, demonstrates that harness variance can exceed model variance by $7.8\times$ in controlled factorials~\citep{zhang2026disclose}, quantifies how harness evolution shapes benchmark accuracy on fixed models~\citep{sghaier2026dontblame}, and explores automated harness synthesis~\citep{lou2026autoharness,lee2026metaharness,lin2026agenticharness}.
-Most closely related architecturally is \textbf{Prime Agent}~\citep{karten2026primeagent}, which integrates a persistent IPython REPL (RLM abstraction), async recursive subagents with message queues, and a typed Continual Harness over custom disk persistence.
-Whereas Prime Agent prioritizes maximum programmatic expressivity (and notes open challenges with irreversible actions and contaminated online skill refinements), git-harness prioritizes a minimal, zero-dependency native Git substrate delivering atomic conversation-and-workspace rewind, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}).
+Most closely related architecturally is \textbf{Prime Agent}~\citep{karten2026primeagent}, which integrates a persistent IPython REPL (RLM abstraction), async recursive subagents coordinated via live message queues, and a typed Continual Harness over custom disk persistence.
+Whereas Prime Agent prioritizes programmatic expressivity and live inter-agent messaging (while noting open challenges with irreversible actions and contaminated online skill refinements), git-harness prioritizes a minimal, zero-dependency native Git substrate delivering atomic conversation-and-workspace rewind, boundary-only branch/merge agent handoffs, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}).
 
 \begin{table}[!t]
 \centering
-\caption{Architectural comparison of \texttt{git-harness} against contemporary coding agent harnesses.}
+\caption{Architectural comparison of git-harness against contemporary coding agent harnesses.}
 \label{tab:compare}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{@{}lccccc@{}}
@@ -481,6 +485,7 @@ Storage substrate & Native Git plumbing & Custom disk/daemon & \texttt{.GCC/} MD
 Co-atomic chat + FS rewind & \textbf{Yes (1 commit)} & Separate & Partial & No & No \\
 Zero host-repo pollution & \textbf{Yes (shadow idx)} & N/A & No (\texttt{.GCC/}) & Container & N/A \\
 Append-only prompt prefix & \textbf{Yes (\texttt{-1st-par})} & Not reported & No & Event-stream & Append-only \\
+Agent-to-agent comm. & \textbf{Branch merge + notes} & Async queues & Manual merge & Event bus & None \\
 Multi-agent provenance & \textbf{\texttt{parent2} + notes} & Queue tree & Manual merge & Sub-events & None \\
 Pre-commit memory gates & \textbf{Unit-tested} & Noted open issue & No & No & N/A \\
 Portable single-file trace & \textbf{\texttt{git bundle}} & Log dir & Dir & Log dir & JSONL \\
@@ -510,6 +515,7 @@ Several methodological constraints bound the claims in this report:
   \item \textbf{Iterative development on Terminal-Bench v2.1 and configuration selection:} Wire-protocol bugs (Lesson~4) were discovered and fixed by inspecting Terminal-Bench v2.1 failures, and the Git-core configuration (subagents off) used in RQ3 was selected after observing the RQ2 eager-subagent overhead on the same 15 tasks. Evaluating the frozen configuration on an untouched held-out benchmark (e.g., SWE-bench Verified or held-out CLI tasks) remains important future work.
   \item \textbf{Single-endpoint RQ1 sweep and inferred Anthropic pricing:} The 89-task sweep used a single OpenAI-compatible reasoning endpoint, so end-to-end duration and mean-cost gaps reflect that model's interaction with each harness. In RQ3, Anthropic dollar estimates rely on effective unit rates solved from Claude Code's cumulative usage ledger (yielding $\$0.20$/1M cache-read across both Opus 5.5 and Fable 5.2) rather than a published official rate card; absolute dollar figures would shift proportionally if list rates differ.
   \item \textbf{Unbenchmarked memory/skill promotion gates:} While Layer~4's deterministic anti-secret and provenance promotion gates are covered by unit tests, we did not run an adversarial cross-session memory-poisoning benchmark in this study.
+  \item \textbf{Boundary-only multi-agent coordination:} Because subagents communicate strictly at spawn and merge boundaries, git-harness does not support mid-flight peer-to-peer steering between concurrently executing workers (unlike queue-based designs such as Prime Agent~\citep{karten2026primeagent}).
   \item \textbf{Provider-side cache eviction:} First-parent projection keeps prompt prefixes append-only at the harness layer, but actual server-side KV-cache hits still depend on provider TTLs, routing affinity, and cache capacity.
 \end{itemize}
 
