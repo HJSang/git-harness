@@ -186,7 +186,7 @@ Actual cache hits still depend on provider-side TTL and eviction, which lie outs
 \paragraph{Minimal four-tool runtime and optional stateful Python REPL (Layer 2).}
 Layer~2 exposes four core tools (\texttt{read}, \texttt{write}, \texttt{edit}, \texttt{bash}) with wave-parallel execution.
 Contiguous read-only or parallel-safe calls run concurrently with deterministic output ordering, while mutating calls serialize the wave.
-An optional persistent \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns and restarts automatically on timeout or crash.
+Adopting the persistent Python REPL idea from Prime Agent~\citep{karten2026primeagent}, an optional \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns and restarts automatically on timeout or crash.
 Two lightweight guards protect long runs: a per-step streaming watchdog aborts hung model responses, and a pre-exit Git diff hook catches stray temporary files.
 The \texttt{read} tool handles line ranges, multimodal images, historical commit files, skill documents, and offloaded blobs.
 Any tool output over a threshold ($8\,\mathrm{KiB}$ default for \texttt{bash}) is written to Git's object store and replaced in the prompt with a head-and-tail preview plus a blob pointer.
@@ -530,6 +530,7 @@ Architecturally, \textbf{Prime Agent}~\citep{karten2026primeagent} is closest to
 It combines a persistent IPython REPL (RLM abstraction), async recursive subagents over live message queues, and a typed Continual Harness on custom disk persistence.
 Prime Agent prioritizes programmatic expressivity and live messaging, while noting open issues with irreversible actions and contaminated online skill updates.
 git-harness instead prioritizes a minimal, zero-dependency Git substrate with atomic chat-and-file rewind, boundary-only branch merges, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}).
+We adopt Prime Agent's persistent Python REPL pattern as an optional Layer~2 tool while keeping all state, orchestration, and provenance strictly Git-native.
 
 \begin{table}[!t]
 \centering
