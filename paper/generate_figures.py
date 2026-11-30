@@ -61,9 +61,7 @@ colors = ["#94a3b8", "#2563eb"]
 bars = ax2.bar(labels, vals, color=colors, width=0.42, edgecolor="#1e293b", lw=0.6)
 for b, v in zip(bars, vals):
     ax2.text(b.get_x() + b.get_width() / 2, v + 0.16, f"{v:.2f}%", ha="center", va="bottom", fontweight="bold", fontsize=9.0)
-ax2.text(0.5, max(vals) + 0.95, f"{rel_red:.1f}% lower uncached prefill", ha="center", va="bottom",
-         fontsize=8.3, color="#1d4ed8", fontweight="bold")
-ax2.set_ylim(0, max(vals) + 1.65)
+ax2.set_ylim(0, max(vals) + 1.35)
 ax2.set_ylabel("Uncached Prefill Rate (%)")
 ax2.set_title("(b) Weighted Uncached Prefill (1 - R_cache)", pad=8)
 

@@ -61,7 +61,7 @@ Every turn, workspace snapshot, offloaded tool output, and subagent branch becom
 This unified substrate provides atomic conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
 On the 89-task Terminal-Bench v2.1 sweep, git-harness matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration, and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$).
 It adds only $0.55\%$ median Git overhead and exports valid forensic bundles on all 89 runs.
-Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive across models (up to $14/15$ on Opus 5.5) with zero Anthropic timeouts while clarifying the cost, latency, and failure tradeoffs between harness architectures.
+Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive across models (up to $14/15$ on Opus 5.5 with the updated runtime) with zero Anthropic timeouts while clarifying the cost, latency, and failure tradeoffs between harness architectures.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -207,7 +207,7 @@ git-harness instead mediates agent-to-agent communication strictly at Git branch
 Parent context and uncommitted files flow downward at spawn time.
 Verification verdicts and compact summaries flow upward through Git notes and dual-parent merge commits, while dropped worker branches remain searchable via cold recall.
 This design gives up mid-flight peer steering.
-In return, it guarantees zero parent KV-cache invalidation, race-free serialized merges, and complete commit-level auditability.
+In return, it never rewrites the parent prompt prefix, serializes merges without ref races, and preserves complete commit-level auditability.
 
 \subsection{Exact retrieval of compacted history and gated memory/skills}
 \label{sec:knowledge}
@@ -362,7 +362,7 @@ git-harness solves $79/89$ ($88.8\%$) tasks compared to Pi's $76/89$ ($85.4\%$) 
 An initial sweep with always-on Turn-0 subagents enabled scored $72/89$ ($80.9\%$); the $79/89$ run reflects a second, tuned configuration with eager Turn-0 subagents disabled (chosen after RQ2) and the persistent \texttt{python\_repl} enabled (used on $19/89$ tasks for $82$ calls).
 Under this setup, git-harness finishes faster than Pi on both median ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$) and mean ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) duration.
 It lowers mean API spend by $15.8\%$ ($\$0.238$ vs.\ $\$0.282$; total $\$21.16$ vs.\ $\$25.14$), while median per-task cost is slightly higher ($\$0.150$ vs.\ $\$0.141$).
-Live KV-cache hit rates are statistically indistinguishable from Pi ($88.72\%$ vs.\ $87.39\%$ median, Wilcoxon $p = 0.525$; $94.08\%$ vs.\ $93.71\%$ weighted), confirming that append-only prefixes act as a structural design guarantee rather than a measured hit-rate advantage over Pi on this endpoint.
+Live KV-cache hit rates are statistically indistinguishable from Pi ($88.72\%$ vs.\ $87.39\%$ median, Wilcoxon $p = 0.525$; $94.08\%$ vs.\ $93.71\%$ weighted), consistent with treating append-only prefixes as a structural design guarantee rather than a measured hit-rate advantage over Pi on this endpoint.
 Git checkpointing adds only $0.55\%$ median wall time, and all $89/89$ trials export valid bundles ($42.5\,\mathrm{KB}$ median) even across timeouts.
 
 \subsection{RQ2: Single-seed component ablation (15 feature-active tasks)}
@@ -447,8 +447,8 @@ Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this ma
   & \texttt{prime-agent 0.10.5} & \textbf{$8/15$ ($53.3\%$)}  & $2$          & $322\,\mathrm{s}$ & local \\
   & \texttt{codex 0.77.0}       & $6/15$ ($40.0\%$)           & $5$          & $835\,\mathrm{s}$ & local \\
 \bottomrule
-\end{tabular}
-\vspace{0.25em}
+\end{tabular}\par
+\vspace{0.35em}
 \raggedright\footnotesize $^*$Includes timeout trial(s) whose final workspace still passed pytest verification (both DeepSeek v4.1 \texttt{git-harness} timeouts passed pytest). On Claude Opus 5.5 and Claude Fable 5.2, \texttt{git-harness} ran with \texttt{--python-repl}, \texttt{--step-timeout-sec 300}, and zero timeouts; its sole Opus 5.5 failure is Anthropic's third-party Cyber Safeguards refusal on \code{feal-linear-cryptanalysis}.
 \end{table}
 
@@ -467,16 +467,16 @@ Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this ma
 \end{figure}
 
 \paragraph{Anthropic prompt-cache behavior and cost per pass.}
-Across 120 Anthropic trials (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}), all four harnesses achieve $89\%\text{--}93\%$ weighted prompt-cache hit rates.
+Across 120 Anthropic trials (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}), raw session logs show all four harnesses achieving $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates.
 Because cached input reads cost roughly two orders of magnitude less than output tokens, output and thinking volume drives almost all spend ($r = 0.976$ on price-normalized cost).
-Initial prompt size has negligible effect ($r = 0.027$), even though Claude Code and Prime Agent start with $6\times\text{--}9\times$ larger Turn-0 prompts than git-harness and Pi.
+Initial prompt size has negligible effect ($r = 0.027$), even though Claude Code ($17.6\mathrm{K}\text{--}19.0\mathrm{K}$ median Turn-0 tokens) and Prime Agent ($13.3\mathrm{K}\text{--}13.4\mathrm{K}$) start with $6\times\text{--}9\times$ larger Turn-0 prompts than git-harness ($2.3\mathrm{K}$) and Pi ($2.8\mathrm{K}$).
 Note that the Anthropic git-harness cells in Table~\ref{tab:matrix} reflect a re-run on our newer runtime (\texttt{--python-repl} and \texttt{--step-timeout-sec 300}), whereas the other harnesses kept their single initial matrix run.
 In cost per pass, git-harness trades higher output volume for solving harder tasks.
 On Opus 5.5, git-harness reaches $14/15$ ($93.3\%$) at $\$0.60$/pass and is the only harness to solve \code{filter-js-from-html}.
 That cost per pass sits slightly below Claude Code ($\$0.61$) and above Prime Agent ($\$0.54$) and Pi ($\$0.39$).
 On Fable 5.2, git-harness solves $13/15$ with zero timeouts, including \code{filter-js-from-html} for $\$2.36$.
 Its average cost per pass on Fable 5.2 is $\$2.36$, the highest of the four harnesses (Prime Agent $\$1.49$, Claude Code $\$1.61$, Pi $\$1.86$), and its median duration ($849\,\mathrm{s}$) is roughly $3\times$ that of Claude Code ($271\,\mathrm{s}$) and Prime Agent ($297\,\mathrm{s}$).
-Both the spend and wall-time overhead stem from longer extended-thinking traces and more turns ($14.0$ median steps vs.\ $7\text{--}8$ for Pi and Claude Code), led by \code{sam-cell-seg} ($200.5\mathrm{K}$ output tokens, $\$8.84$).
+Both the spend and wall-time overhead stem from longer extended-thinking traces and more turns ($14.0$ median steps in raw logs vs.\ $7.0$ for Pi and $8.0$ for Claude Code), led by \code{sam-cell-seg} ($200.5\mathrm{K}$ output tokens, $\$8.84$).
 
 \paragraph{Tool usage patterns.}
 Even with 12--22 registered tools in Claude Code, Anthropic models routed $81\%\text{--}91\%$ of calls through \texttt{Bash}.
@@ -620,7 +620,7 @@ Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FT
 \begin{figure}[!h]
 \centering
 \includegraphics[width=\linewidth]{fig_compact_trace.pdf}
-\caption{\textbf{Unpacked compaction and cold-recall trace from \code{path-tracing-reverse} (\texttt{session.bundle}).} Compaction anchor \texttt{c5a8756c} resets active \texttt{--first-parent} projection from $160.0\mathrm{K}$ to $1.5\mathrm{K}$ tokens ($-99.1\%$) while leaving Steps~1--224 archived in Git. Subsequent steps recover archived details in $2\text{--}4\,\mathrm{ms}$ through the disposable SQLite FTS5 index.}
+\caption{\textbf{Unpacked compaction and cold-recall trace from \mbox{\texttt{path-tracing-reverse}} (\texttt{session.bundle}).} Compaction anchor \texttt{c5a8756c} resets active \texttt{--first-parent} projection from $160.0\mathrm{K}$ to $1.5\mathrm{K}$ tokens ($-99.1\%$) while leaving Steps~1--224 archived in Git. Subsequent steps recover archived details in $2\text{--}4\,\mathrm{ms}$ through the disposable SQLite FTS5 index.}
 \label{fig:compact-trace}
 \end{figure}
 
