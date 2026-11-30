@@ -28,57 +28,77 @@ pi, gh = data["pi"], data["v71"]
 tasks = sorted(set(pi) & set(gh))
 
 # ---- Figure: KV-Cache Hit Rate CDF + Uncached Prefill Comparison (2-panel) ----
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.2, 2.85), dpi=300)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.6, 2.95), dpi=300)
 
-cr_pi = sorted([100 * pi[t]["cache_rate"] for t in tasks if pi[t]["cache_rate"] is not None])
-cr_gh = sorted([100 * gh[t]["cache_rate"] for t in tasks if gh[t]["cache_rate"] is not None])
+paired_cr = [(100 * pi[t]["cache_rate"], 100 * gh[t]["cache_rate"])
+             for t in tasks if pi[t]["cache_rate"] is not None and gh[t]["cache_rate"] is not None]
+cr_pi = sorted(x for x, _ in paired_cr)
+cr_gh = sorted(y for _, y in paired_cr)
+med_pi, med_gh = float(np.median(cr_pi)), float(np.median(cr_gh))
 
-ax1.plot(cr_pi, np.linspace(1 / len(cr_pi), 1.0, len(cr_pi)), label="pi (med 87.4%)", color="#64748b", lw=1.8, ls="--")
-ax1.plot(cr_gh, np.linspace(1 / len(cr_gh), 1.0, len(cr_gh)), label="git-harness (med 88.8%)", color="#2563eb", lw=2.2)
+try:
+    from scipy.stats import wilcoxon
+    w_stat, w_pval = wilcoxon([y - x for x, y in paired_cr])
+    p_str = f"Wilcoxon p = {w_pval:.3f}"
+except Exception:
+    p_str = f"n = {len(paired_cr)}"
+
+ax1.plot(cr_pi, np.linspace(1 / len(cr_pi), 1.0, len(cr_pi)), label=f"pi (med {med_pi:.1f}%)", color="#64748b", lw=1.8, ls="--")
+ax1.plot(cr_gh, np.linspace(1 / len(cr_gh), 1.0, len(cr_gh)), label=f"git-harness (med {med_gh:.1f}%)", color="#2563eb", lw=2.2)
 ax1.set_xlim(60, 100)
 ax1.set_xlabel("Per-Task KV-Cache Hit Rate (%)")
 ax1.set_ylabel("Empirical CDF (89 Tasks)")
-ax1.set_title("(a) Per-Task KV-Cache CDF (Wilcoxon p = 0.029)")
+ax1.set_title(f"(a) Per-Task KV-Cache CDF ({p_str})", pad=8)
 ax1.legend(loc="upper left", frameon=True, framealpha=0.92)
 
 w_pi = 100 * (1 - sum(pi[t]["cache_tok"] for t in tasks) / sum(pi[t]["in_tok"] for t in tasks))
 w_gh = 100 * (1 - sum(gh[t]["cache_tok"] for t in tasks) / sum(gh[t]["in_tok"] for t in tasks))
+rel_red = 100 * (w_pi - w_gh) / w_pi
 
 labels = ["pi", "git-harness"]
 vals = [w_pi, w_gh]
 colors = ["#94a3b8", "#2563eb"]
-bars = ax2.bar(labels, vals, color=colors, width=0.44, edgecolor="#1e293b", lw=0.6)
+bars = ax2.bar(labels, vals, color=colors, width=0.42, edgecolor="#1e293b", lw=0.6)
 for b, v in zip(bars, vals):
-    ax2.text(b.get_x() + b.get_width() / 2, v + 0.18, f"{v:.2f}%", ha="center", va="bottom", fontweight="bold", fontsize=8.8)
-ax2.annotate("2.42x lower\nuncached prefill", xy=(1, w_gh + 0.65), xytext=(0.55, 5.2),
-             arrowprops=dict(arrowstyle="->", color="#1d4ed8", lw=1.1),
-             fontsize=8.2, color="#1d4ed8", fontweight="bold", ha="center")
-ax2.set_ylim(0, 7.6)
-ax2.set_ylabel("Uncached Prefill Rate (1 - R_cache, %)")
-ax2.set_title("(b) Weighted Uncached Prefill (95% CI: -5.4% to -1.9%)")
+    ax2.text(b.get_x() + b.get_width() / 2, v + 0.16, f"{v:.2f}%", ha="center", va="bottom", fontweight="bold", fontsize=9.0)
+ax2.text(0.5, max(vals) + 0.95, f"{rel_red:.1f}% lower uncached prefill", ha="center", va="bottom",
+         fontsize=8.3, color="#1d4ed8", fontweight="bold")
+ax2.set_ylim(0, max(vals) + 1.65)
+ax2.set_ylabel("Uncached Prefill Rate (%)")
+ax2.set_title("(b) Weighted Uncached Prefill (1 - R_cache)", pad=8)
 
-plt.tight_layout(w_pad=2.4)
+plt.tight_layout(w_pad=3.0)
 plt.savefig(os.path.join(OUT_DIR, "fig_kvcache.pdf"), bbox_inches="tight")
 plt.close()
 
 # ---- Figure: Cost Parity + Git Overhead CDF (2-panel) ----
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 2.7), dpi=300)
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8.2, 2.9), dpi=300)
 
 def est_cost(rec):
     return (rec["uncached_tok"] * 3.0 + rec["cache_tok"] * 0.30 + rec["out_tok"] * 15.0) / 1e6
 
 xs = [max(0.005, est_cost(pi[t])) for t in tasks]
 ys = [max(0.005, est_cost(gh[t])) for t in tasks]
+n_both_pass = n_gh_win = n_pi_win = n_both_fail = 0
 cols = []
 for t in tasks:
     if gh[t]["pass_"] and not pi[t]["pass_"]:
         cols.append("#16a34a")
+        n_gh_win += 1
     elif pi[t]["pass_"] and not gh[t]["pass_"]:
         cols.append("#d97706")
+        n_pi_win += 1
     elif gh[t]["pass_"] and pi[t]["pass_"]:
         cols.append("#2563eb")
+        n_both_pass += 1
     else:
         cols.append("#dc2626")
+        n_both_fail += 1
+
+med_cost_pi = float(np.median([est_cost(pi[t]) for t in tasks]))
+med_cost_gh = float(np.median([est_cost(gh[t]) for t in tasks]))
+mean_cost_pi = float(np.mean([est_cost(pi[t]) for t in tasks]))
+mean_cost_gh = float(np.mean([est_cost(gh[t]) for t in tasks]))
 
 ax1.scatter(xs, ys, c=cols, s=18, alpha=0.78, edgecolors="white", lw=0.3)
 ax1.plot([0.005, 20], [0.005, 20], ls="--", color="#64748b", lw=1.0)
@@ -88,27 +108,28 @@ ax1.set_xlim(0.008, 12)
 ax1.set_ylim(0.008, 12)
 ax1.set_xlabel("pi Est. Cost per Task (USD, 10:1 cache)")
 ax1.set_ylabel("git-harness Est. Cost (USD)")
-ax1.set_title("(a) Per-Task Cost Parity (Med: $0.16 vs $0.14)")
+ax1.set_title(f"(a) Per-Task Cost (Mean: \\${mean_cost_gh:.2f} vs \\${mean_cost_pi:.2f})", pad=8)
 handles = [
-    Line2D([0], [0], marker="o", color="w", markerfacecolor="#2563eb", markersize=5, label="Both Pass (66)"),
-    Line2D([0], [0], marker="o", color="w", markerfacecolor="#16a34a", markersize=5, label="git-harness Win (6)"),
-    Line2D([0], [0], marker="o", color="w", markerfacecolor="#d97706", markersize=5, label="pi Win (10)"),
-    Line2D([0], [0], marker="o", color="w", markerfacecolor="#dc2626", markersize=5, label="Both Fail (7)"),
+    Line2D([0], [0], marker="o", color="w", markerfacecolor="#2563eb", markersize=5, label=f"Both Pass ({n_both_pass})"),
+    Line2D([0], [0], marker="o", color="w", markerfacecolor="#16a34a", markersize=5, label=f"git-harness Win ({n_gh_win})"),
+    Line2D([0], [0], marker="o", color="w", markerfacecolor="#d97706", markersize=5, label=f"pi Win ({n_pi_win})"),
+    Line2D([0], [0], marker="o", color="w", markerfacecolor="#dc2626", markersize=5, label=f"Both Fail ({n_both_fail})"),
 ]
-ax1.legend(handles=handles, loc="upper left", frameon=True, framealpha=0.92, fontsize=7.2)
+ax1.legend(handles=handles, loc="upper left", frameon=True, framealpha=0.92, fontsize=7.4)
 
 gp_gh = sorted([gh[t]["git_pct"] for t in tasks if gh[t]["git_pct"] is not None])
+med_gp, mean_gp = float(np.median(gp_gh)), float(np.mean(gp_gh))
 ax2.plot(gp_gh, np.linspace(1 / len(gp_gh), 1.0, len(gp_gh)),
-         label="git-harness (med 0.18%, mean 0.59%)", color="#0d9488", lw=2.2)
+         label=f"git-harness (med {med_gp:.2f}%, mean {mean_gp:.2f}%)", color="#0d9488", lw=2.2)
 ax2.set_xscale("log")
 ax2.set_xlim(0.01, 35)
-ax2.axvline(0.5, color="#dc2626", ls=":", lw=1.1, label="0.5% Overhead Target")
+ax2.axvline(1.0, color="#dc2626", ls=":", lw=1.1, label="1.0% Overhead Line")
 ax2.set_xlabel("Git Checkpoint Overhead (% of Wall Time, log)")
 ax2.set_ylabel("Empirical CDF (89 Tasks)")
-ax2.set_title("(b) Git Plumbing Overhead Across 89 Tasks")
+ax2.set_title("(b) Git Plumbing Overhead Across 89 Tasks", pad=8)
 ax2.legend(loc="lower right", frameon=True, framealpha=0.92, fontsize=7.4)
 
-plt.tight_layout()
+plt.tight_layout(w_pad=2.8)
 plt.savefig(os.path.join(OUT_DIR, "fig_cost_overhead.pdf"), bbox_inches="tight")
 plt.close()
 
