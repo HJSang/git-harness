@@ -621,16 +621,15 @@ This excludes all $1.18\mathrm{M}$ worker tokens from the parent KV-cache while 
 
 \paragraph{A.2 Dual-Parent Auto-Compaction + Cold Recall (\code{path-tracing-reverse}).}
 At Step~224 (\texttt{0e7f13ce}), active prompt context reached $160.0\mathrm{K}$ tokens at a $99.3\%$ cumulative KV-cache hit rate.
-Layer~1 committed compaction anchor \texttt{c5a8756c}, resetting Step~225 (\texttt{a47a34b9}) to $1.5\mathrm{K}$ tokens.
-Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FTS5 \texttt{recall} in $4\,\mathrm{ms}$ and $2\,\mathrm{ms}$ to recover archived pre-compaction details:
-\begin{lstlisting}
-0e7f13ce  turn     Step 224  in=160.0K  cache=159.7K  wtree=a81862f4
-c5a8756c  compact  Anchor    in=159.7K  parent1=0e7f13ce  (160.0K -> 1.5K)
-a47a34b9  turn     Step 225  in=  1.5K  cache=  1.1K  wtree=a81862f4
-1bb9175c  turn     Step 239  in= 11.1K  cache= 10.0K  tool=recall (4ms, 1839B)
-006dd921  turn     Step 241  in= 13.0K  cache= 11.8K  tool=recall (2ms,  409B)
-5b0cbef8  turn     Step 243  in= 13.7K  cache= 13.3K  PASS
-\end{lstlisting}
+Layer~1 committed compaction anchor \texttt{c5a8756c}, resetting Step~225 (\texttt{a47a34b9}) to $1.5\mathrm{K}$ tokens while preserving workspace tree \texttt{a81862f4}.
+Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FTS5 \texttt{recall} in $4\,\mathrm{ms}$ and $2\,\mathrm{ms}$ to recover archived pre-compaction details (Figure~\ref{fig:compact-trace}).
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=\linewidth]{fig_compact_trace.pdf}
+\caption{\textbf{Unpacked compaction and cold-recall trace from \code{path-tracing-reverse} (\texttt{session.bundle}).} Compaction anchor \texttt{c5a8756c} resets active \texttt{--first-parent} projection from $160.0\mathrm{K}$ to $1.5\mathrm{K}$ tokens ($-99.1\%$) while leaving Steps~1--224 archived in Git. Subsequent steps recover archived details in $2\text{--}4\,\mathrm{ms}$ through the disposable SQLite FTS5 index.}
+\label{fig:compact-trace}
+\end{figure}
 
 \paragraph{A.3 Cross-Harness Forensic Case Studies.}
 \begin{itemize}[leftmargin=*,nosep]
