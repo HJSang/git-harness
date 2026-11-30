@@ -71,6 +71,51 @@ test("createPythonReplTool persists state across calls, resets, and recovers fro
   }
 });
 
+test("createPythonReplTool resets worker and clears stale RAM on SessionStore.rewind()", async () => {
+  const repo = makeTempRepo();
+  const store = new GitCliStore({ repoRoot: repo });
+  const sessions = new SessionStore(store);
+  const ref = sessionRef("repl-rewind");
+  const repl = createPythonReplTool({
+    cwd: repo,
+    defaultTimeoutMs: 5000,
+    onRewind: (fn) => sessions.onRewind(fn),
+  });
+  const ctx = { workspaceRoot: repo, sessionRef: ref };
+
+  try {
+    const c1 = sessions.commitTurn({
+      sessionRef: ref,
+      title: "turn 1",
+      events: [{ type: "user", content: "turn 1" }],
+      snapshotWorkspace: true,
+    });
+    fs.writeFileSync(path.join(repo, "app.txt"), "changed\n");
+    sessions.commitTurn({
+      sessionRef: ref,
+      title: "turn 2",
+      events: [{ type: "user", content: "turn 2" }],
+      snapshotWorkspace: true,
+    });
+
+    const r1 = await repl.tool.execute({ code: "stale_var = 999\nprint(stale_var)" }, ctx);
+    assert.equal(r1.isError, false);
+    assert.equal(r1.output.trim(), "999");
+
+    // Rewind to c1: workspace rolls back AND python_repl worker is killed immediately
+    sessions.rewind(ref, c1);
+    assert.equal(fs.readFileSync(path.join(repo, "app.txt"), "utf8"), "hello\n");
+
+    const r2 = await repl.tool.execute({ code: "print('stale_var' in globals())" }, ctx);
+    assert.equal(r2.isError, false);
+    assert.match(r2.output, /reset after session rewind/);
+    assert.match(r2.output, /\bFalse\b/);
+  } finally {
+    repl.close();
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
 test("AgentRuntime per-step watchdog aborts runaway step and recovers cleanly", async () => {
   const repo = makeTempRepo();
   try {

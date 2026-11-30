@@ -9,11 +9,19 @@ export interface PythonReplToolOptions {
   defaultTimeoutMs?: number;
   /** Working directory for the persistent worker (defaults to `ctx.workspaceRoot`). */
   cwd?: string;
+  /**
+   * Optional rewind subscription (e.g. `(fn) => sessions.onRewind(fn)`).
+   * When a session rewinds, the background Python worker is killed immediately
+   * so stale RAM state never drifts out of sync with the Git commit DAG.
+   */
+  onRewind?: (listener: (event: { toSha: string }) => void) => () => void;
 }
 
 export interface PythonReplToolHandle {
   tool: Tool;
-  /** Terminate the background Python worker process if running. */
+  /** Kill the worker immediately and notify the next call that state was cleared. */
+  reset(notice?: string): void;
+  /** Terminate the background Python worker process if running and unsubscribe hooks. */
   close(): void;
 }
 
@@ -67,6 +75,7 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
   let stdoutBuffer = "";
   let pendingResolve: ((res: { ok: boolean; output: string }) => void) | null = null;
   let pendingReject: ((err: Error) => void) | null = null;
+  let pendingResetNotice: string | null = null;
 
   function killWorker(reason?: string): void {
     const proc = child;
@@ -219,8 +228,11 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
           proc.stdin.write(`${JSON.stringify({ code: args.code, reset })}\n`);
         });
 
+        const baseOutput = result.output || (result.ok ? "(no output)" : "(error with no output)");
+        const notice = pendingResetNotice;
+        pendingResetNotice = null;
         return {
-          output: result.output || (result.ok ? "(no output)" : "(error with no output)"),
+          output: notice ? `${notice}\n${baseOutput}` : baseOutput,
           isError: !result.ok,
         };
       } catch (err) {
@@ -229,9 +241,25 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
     },
   };
 
+  function reset(notice?: string): void {
+    const wasRunning = child !== null;
+    killWorker();
+    if (wasRunning && notice) {
+      pendingResetNotice = notice;
+    }
+  }
+
+  const unsubscribeRewind = options.onRewind
+    ? options.onRewind((event) => {
+        reset(`[python_repl reset after session rewind to ${event.toSha.slice(0, 8)}; previous in-memory variables cleared]`);
+      })
+    : null;
+
   return {
     tool,
+    reset,
     close() {
+      unsubscribeRewind?.();
       killWorker();
     },
   };

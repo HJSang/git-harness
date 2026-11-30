@@ -88,11 +88,26 @@ function parseCommitMessage(message: string): { title: string; trailers: Record<
  *
  * Depends ONLY on the narrow `ObjectStore` interface from Layer 0.
  */
+export interface RewindEvent {
+  sessionRef: string;
+  fromSha: Sha | null;
+  toSha: Sha;
+}
+
 export class SessionStore {
   private readonly store: ObjectStore;
+  private readonly rewindListeners = new Set<(event: RewindEvent) => void>();
 
   constructor(store: ObjectStore) {
     this.store = store;
+  }
+
+  /** Subscribe to session rewind events (e.g. to reset derived in-memory caches like a Python REPL). */
+  onRewind(listener: (event: RewindEvent) => void): () => void {
+    this.rewindListeners.add(listener);
+    return () => {
+      this.rewindListeners.delete(listener);
+    };
   }
 
   /** Commit a new turn onto `sessionRef`, atomically capturing events, state, and optional workspace snapshot. */
@@ -305,6 +320,14 @@ export class SessionStore {
         throw new Error(`Cannot restore workspace: commit ${target.sha} has no workspace snapshot`);
       }
       this.store.materializeWorkspace(target.workspaceTree);
+    }
+
+    for (const listener of this.rewindListeners) {
+      try {
+        listener({ sessionRef: sessionRefName, fromSha: currentHead, toSha: target.sha });
+      } catch {
+        // Rewind listeners are best-effort cache invalidators; never break atomic rewind
+      }
     }
 
     return target;

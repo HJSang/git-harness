@@ -495,7 +495,12 @@ export async function runCli(argv: string[]): Promise<void> {
       mcpTools.push(...loaded);
     }
 
-    pythonReplHandle = enablePythonRepl ? createPythonReplTool({ cwd: gitStore.repoRoot }) : null;
+    pythonReplHandle = enablePythonRepl
+      ? createPythonReplTool({
+          cwd: gitStore.repoRoot,
+          onRewind: (listener) => sessions.onRewind(listener),
+        })
+      : null;
 
     const hooks: RuntimeHook[] = [
       createPinnedMemoryHook(memory),
