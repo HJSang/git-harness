@@ -56,12 +56,12 @@
 \begin{abstract}
 Production coding agent harnesses routinely reinvent five subsets of version control: session trees, file snapshots, context compaction, subagent worktrees, and memory folders.
 Because these subsystems live in separate logs and mutable directories, rewinding files desynchronizes conversation history and rewriting prefixes invalidates KV-caches.
-We present git-harness, an open-source, zero-dependency coding agent harness built directly on Git's object model and plumbing.
+We present git-harness, an open-source, zero-dependency coding agent harness that offers an alternative, Git-native way to organize harness state directly on Git's object model and plumbing.
 Every turn, workspace snapshot, offloaded tool output, and subagent branch becomes an immutable Git object in an isolated namespace, leaving the host repository untouched.
 This unified substrate provides atomic conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
-On the 89-task Terminal-Bench v2.1 sweep, a tuned git-harness configuration matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs faster ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median), and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$).
+On the 89-task Terminal-Bench v2.1 sweep, a tuned git-harness configuration matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration, and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$).
 It adds only $0.55\%$ median Git overhead and exports valid forensic bundles on all 89 runs.
-Across 240 cross-harness trials spanning four frontier models, git-harness reaches top or competitive Pass@1 (up to $14/15$ on Opus 5.5) with zero Anthropic timeouts.
+Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive across models (up to $14/15$ on Opus 5.5) with zero Anthropic timeouts while clarifying the cost, latency, and failure tradeoffs between harness architectures.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -109,11 +109,11 @@ Prime Agent~\citep{karten2026primeagent} pairs a persistent Python REPL with cus
 In contrast, git-harness enforces atomic conversation-and-file commits, deterministic pre-commit gates, and append-only prompt prefixes at the storage layer.
 Every run exports per-step timing and token telemetry alongside its Git bundle, which helps separate harness bugs from model capability limits~\citep{sghaier2026dontblame,zhang2026disclose}.
 
-We evaluate git-harness from repository microbenchmarks through full containerized sweeps and cross-harness studies.
-On the 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, git-harness reaches $79/89$ ($88.8\%$) Pass@1 compared to Pi's $76/89$ ($85.4\%$) while finishing faster ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median) and cutting mean API cost by $16\%$.
+We evaluate git-harness not to claim universal dominance over existing harnesses, but to test whether a Git-native substrate is practical and competitive alongside established designs.
+On the 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, a tuned git-harness configuration matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$) with $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration and $16\%$ lower mean API cost.
 Git checkpointing adds only $0.55\%$ median wall time, and all 89 runs export valid bundles with zero harness crashes.
 A four-arm ablation on 15 feature-active tasks isolates blob offloading, stuck-loop guardrails, and Turn-0 subagents, showing that disabling always-on subagents cuts median cost by $55\%$.
-Across 240 matrix trials spanning four frontier models and five harnesses, git-harness reaches top or competitive Pass@1 with zero Anthropic timeouts (Table~\ref{tab:matrix}).
+Across 240 matrix trials spanning four frontier models and five harnesses, git-harness achieves comparable Pass@1 with zero Anthropic timeouts while exposing distinct cost, latency, and failure tradeoffs across architectures (Table~\ref{tab:matrix}).
 
 % ======================================================================
 \section{Architecture}
@@ -589,11 +589,10 @@ Several methodological constraints bound the claims in this report:
 \label{sec:conclusion}
 % ======================================================================
 
-Treating Git as a first-class runtime substrate collapses five fragmented harness subsystems into one zero-dependency, content-addressed architecture.
-On the 89-task Terminal-Bench v2.1 sweep, git-harness reaches $79/89$ ($88.8\%$) Pass@1 compared to Pi's $76/89$ ($85.4\%$, $p = 0.549$).
-It also lowers mean runtime ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) and mean cost ($\$0.238$ vs.\ $\$0.282$), adds $0.55\%$ median Git overhead, and achieves $100\%$ bundle survival.
-Across 240 cross-harness trials spanning four frontier models and five harnesses, git-harness reaches $14/15$ on Opus 5.5, $13/15$ on Fable 5.2, $12/15$ on DeepSeek v4.1, and $7/15$ on GLM 5.3 with zero Anthropic timeouts.
-On Fable 5.2, it spends more per pass than leaner baselines because of longer thinking traces.
+git-harness offers an alternative way to think about coding agent harnesses: treating Git as a first-class runtime substrate collapses five fragmented subsystems into one zero-dependency, content-addressed architecture.
+Rather than aiming to beat every harness on every metric, our evaluation shows that this Git-native design is practical and competitive in real workloads.
+On the 89-task Terminal-Bench v2.1 sweep, a tuned configuration matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at lower mean latency ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) and mean cost ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$), adds $0.55\%$ median Git overhead, and achieves $100\%$ bundle survival.
+Across 240 cross-harness trials spanning four frontier models and five harnesses, git-harness achieves $14/15$ on Opus 5.5, $13/15$ on Fable 5.2, $12/15$ on DeepSeek v4.1, and $7/15$ on GLM 5.3 with zero Anthropic timeouts, while trading higher latency and cost per pass on Fable 5.2 due to longer thinking traces.
 Our trajectories also yield three practical lessons: eager Turn-0 subagent delegation hurt accuracy and cost in our single-seed ablation, output tokens and timeout tail-risk govern Anthropic spend, and portable forensics expose wire-protocol bugs that otherwise hide behind fixed-model scores.
 
 \bibliographystyle{plainnat}
