@@ -421,40 +421,68 @@ async function runArcEpisode(opts: {
     // Only expose `read` (sandboxed to workspace) + `python_repl` + `arc_step`. No `bash`!
     const coreTools = createCoreTools().filter((t) => t.schema.name === "read");
 
-    const rlmTriggerHook: RuntimeHook | null = opts.enableRlm
-      ? {
-          name: "rlm-trigger",
-          postTool(ctx) {
-            if (ctx.toolName !== "arc_step") return undefined;
-            const curLevel = latest.levels_completed ?? 0;
-            if (
-              actionsOnCurrentLevel >= 18 &&
-              subagentCallsOnCurrentLevel === 0 &&
-              rlmTriggeredOnLevel !== curLevel
-            ) {
-              rlmTriggeredOnLevel = curLevel;
-              console.log(
-                `    [${opts.label}] RLM Trigger FIRED on Level ${curLevel + 1} (actions_on_level=${actionsOnCurrentLevel})`,
-              );
-              const notice = [
-                "",
-                `[Harness RLM Trigger: You have spent ${actionsOnCurrentLevel} live actions on Level ${curLevel + 1} without clearing it.]`,
-                "Pause live `arc_step` clicks for ONE turn and use `python_repl` to run parallel offline hypothesis/solver sub-agents over Git frame history:",
-                "```python",
-                "res = harness.parallel([",
-                "    {'name': 'model', 'task': 'Use harness.log(25) and harness.read_file(sha, \"frame.json\") to deduce the exact transition rules and win condition for the current level.', 'max_steps': 8},",
-                "    {'name': 'bfs',   'task': 'Write and verify a Python BFS/search plan over the current frame.json and return the exact action sequence to solve this level.', 'max_steps': 8},",
-                "])",
-                "for r in res:",
-                "    print(r['branch_ref'], '->', r['summary'])",
-                "```",
-              ].join("\n");
-              return { ...ctx.result, output: `${ctx.result.output}\n${notice}` };
-            }
-            return undefined;
-          },
-        }
-      : null;
+    const rlmTriggerHook: RuntimeHook | null =
+      opts.enableRlm && rlmBindings
+        ? {
+            name: "rlm-host-fanout",
+            async postTool(ctx) {
+              if (ctx.toolName !== "arc_step") return undefined;
+              const curLevel = latest.levels_completed ?? 0;
+              if (
+                actionsOnCurrentLevel >= 18 &&
+                subagentCallsOnCurrentLevel === 0 &&
+                rlmTriggeredOnLevel !== curLevel
+              ) {
+                rlmTriggeredOnLevel = curLevel;
+                console.log(
+                  `    [${opts.label}] Host RLM Fan-Out TRIGGERED on Level ${curLevel + 1} (actions_on_level=${actionsOnCurrentLevel}) -> running 2 parallel offline Git-history analysts...`,
+                );
+                try {
+                  const results = (await rlmBindings.rpcHandlers.parallel!(
+                    {
+                      tasks: [
+                        {
+                          name: `l${curLevel + 1}-rules`,
+                          task:
+                            `We have spent ${actionsOnCurrentLevel} actions on Level ${curLevel + 1} of ARC-AGI-3 game ${opts.gameId} without clearing it. ` +
+                            "Use python_repl with `harness.log(25)` and `harness.read_file(sha, 'frame.json')` (plus `read('frame.png')`) to inspect the recent frame transitions, " +
+                            "deduce the exact game mechanics, obstacles, keys/switches, and win condition for this level, and identify what the main agent is missing.",
+                          max_steps: 8,
+                        },
+                        {
+                          name: `l${curLevel + 1}-bfs`,
+                          task:
+                            `We are stuck on Level ${curLevel + 1} of ARC-AGI-3 game ${opts.gameId} (${actionsOnCurrentLevel} actions spent). ` +
+                            "Inspect current `frame.json` (and recent frames via `harness.log(15)` / `harness.read_file(sha, 'frame.json')`) in python_repl, " +
+                            "write a quick Python BFS/pathfinder over the board/mechanics, and return a concrete step-by-step action plan to solve this level in minimal actions.",
+                          max_steps: 8,
+                        },
+                      ],
+                    },
+                    { workspaceRoot: opts.workspaceRoot, sessionRef: ctx.sessionRef },
+                  )) as Array<{ branch_ref: string; head_sha: string; summary: string; steps?: number }>;
+
+                  const report = results
+                    .map(
+                      (r) =>
+                        `### Sub-agent ${r.branch_ref} (${r.head_sha.slice(0, 8)}, ${r.steps ?? 0} steps)\n${r.summary.slice(0, 2200)}`,
+                    )
+                    .join("\n\n");
+
+                  return {
+                    ...ctx.result,
+                    output: `${ctx.result.output}\n\n[Harness Host-Executed RLM Analysis (Level ${curLevel + 1}, ${actionsOnCurrentLevel} actions)]\n${report}`,
+                  };
+                } catch (err) {
+                  console.log(
+                    `    [${opts.label}] Host RLM Fan-Out error: ${err instanceof Error ? err.message : String(err)}`,
+                  );
+                }
+              }
+              return undefined;
+            },
+          }
+        : null;
 
     const hooks: RuntimeHook[] = [
       createStuckLoopHook({ sessions: opts.sessions, subagentsEnabled: false }),
