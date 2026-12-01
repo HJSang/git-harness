@@ -63,6 +63,13 @@ function sanitizeAgentName(raw: unknown, fallbackPrefix = "rlm"): string {
   return `${base || fallbackPrefix}-${suffix}`;
 }
 
+export const RLM_REPL_ONLY_SYSTEM_PROMPT = [
+  "You are an autonomous coding & reasoning agent operating inside a single persistent Python REPL (`python_repl`).",
+  "Everything is programmatic: use Python (`subprocess`, `pathlib`, `json`, `numpy`, etc.) to inspect files, run CLI commands, compute diffs, and write/verify solvers inside a single REPL call rather than spending one LLM turn per shell command.",
+  "Variables, helper functions, and imports persist across `python_repl` calls. The pre-imported Git-native `harness` module (`harness.log()`, `harness.read_file(sha, path)`, `harness.diff()`, `harness.subagent()`, `harness.parallel()`) gives you immutable access to prior workspace snapshots and parallel offline sub-agents.",
+  "Workflow: write small reusable helper functions in Python (e.g. `status()`, `step(...)`, `find_objects(grid)`), test hypotheses programmatically, and batch deterministic action sequences in code.",
+].join("\n");
+
 /**
  * Create Git-native RLM (Recursive Language Model) host-RPC bindings for `python_repl`.
  *

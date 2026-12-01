@@ -25,7 +25,9 @@ import {
   AgentRuntime,
   AnthropicAdapter,
   OpenAICompatAdapter,
+  RLM_REPL_ONLY_SYSTEM_PROMPT,
   createCoreTools,
+  createGitReplBindings,
   createPythonReplTool,
   createStuckLoopHook,
   type ModelAdapter,
@@ -194,15 +196,21 @@ async function runGitHarness(opts: {
   prompt: string;
   maxSteps: number;
   timeoutMs: number;
+  replOnly?: boolean;
 }): Promise<HarnessStats> {
   const store = new GitCliStore({ repoRoot: opts.cwd });
   const sessions = new SessionStore(store);
+  const bindings = opts.replOnly ? createGitReplBindings({ sessions }) : null;
   const repl = createPythonReplTool({
     cwd: opts.cwd,
-    defaultTimeoutMs: 20_000,
+    defaultTimeoutMs: 45_000,
     onRewind: (fn) => sessions.onRewind(fn),
+    rpcHandlers: bindings?.rpcHandlers,
+    extraDescription: bindings?.extraDescription,
   });
-  const coreTools = createCoreTools();
+  // In --repl-only mode, python_repl is the ONLY tool (plus optional multimodal `read` for PNG images if needed,
+  // or pure python_repl matching prime-agent's single-REPL architecture!).
+  const tools = opts.replOnly ? [repl.tool] : [...createCoreTools(), repl.tool];
   let steps = 0;
   let tokensIn = 0;
   let tokensOut = 0;
@@ -219,7 +227,7 @@ async function runGitHarness(opts: {
     sessions,
     model: opts.model.makeGitHarnessAdapter(),
     workspaceRoot: opts.cwd,
-    tools: [...coreTools, repl.tool],
+    tools,
     hooks: [createStuckLoopHook({ sessions, subagentsEnabled: false })],
     allowOutsideWorkspace: true,
     defaultMaxSteps: opts.maxSteps,
@@ -237,6 +245,7 @@ async function runGitHarness(opts: {
   try {
     await runtime.runTurn({
       sessionRef: sessionRef(`bench-${opts.model.key}`),
+      ...(opts.replOnly ? { systemPrompt: RLM_REPL_ONLY_SYSTEM_PROMPT } : {}),
       userInput: opts.prompt,
       signal: ac.signal,
     });
@@ -260,9 +269,11 @@ async function runGitHarness(opts: {
 // ---------------------------------------------------------------------------
 // Exp 1: Alchemy Lockbox (Rooms 1..6)
 // ---------------------------------------------------------------------------
+type HarnessKind = "prime-agent" | "git-harness" | "git-harness-repl";
+
 interface Exp1Row extends HarnessStats {
   model: string;
-  harness: "prime-agent" | "git-harness";
+  harness: HarnessKind;
   roomsCleared: number;
   actions: number;
   mistakes: number;
@@ -271,7 +282,7 @@ interface Exp1Row extends HarnessStats {
 
 async function runExp1Cell(
   model: ModelSpec,
-  harness: "prime-agent" | "git-harness",
+  harness: HarnessKind,
   puzzleScript: string,
 ): Promise<Exp1Row> {
   const cwd = makeTempWorkspace(`cmp-exp1-${harness}-${model.key}-`);
@@ -290,7 +301,14 @@ async function runExp1Cell(
     const stats =
       harness === "prime-agent"
         ? await runPrimeAgent({ model, cwd, prompt, timeoutMs: 360_000 })
-        : await runGitHarness({ model, cwd, prompt, maxSteps: 55, timeoutMs: 360_000 });
+        : await runGitHarness({
+            model,
+            cwd,
+            prompt,
+            maxSteps: 55,
+            timeoutMs: 360_000,
+            replOnly: harness === "git-harness-repl",
+          });
 
     const finalState = JSON.parse(fs.readFileSync(stateFile, "utf8")) as PuzzleState;
     const row: Exp1Row = {
@@ -316,7 +334,7 @@ async function runExp1Cell(
 // ---------------------------------------------------------------------------
 interface Exp2Row extends HarnessStats {
   model: string;
-  harness: "prime-agent" | "git-harness";
+  harness: HarnessKind;
   levelsCleared: number;
   perLevelActions: number[];
   rhaePct: number;
@@ -417,7 +435,7 @@ function computeRhaePct(perLevelActions: number[], targetLevels: number): number
 
 async function runExp2Cell(
   model: ModelSpec,
-  harness: "prime-agent" | "git-harness",
+  harness: HarnessKind,
   serverScript: string,
 ): Promise<Exp2Row> {
   const gameId = "vc33-5430563c";
@@ -456,7 +474,14 @@ async function runExp2Cell(
     const stats =
       harness === "prime-agent"
         ? await runPrimeAgent({ model, cwd, prompt, timeoutMs: 480_000 })
-        : await runGitHarness({ model, cwd, prompt, maxSteps: 60, timeoutMs: 480_000 });
+        : await runGitHarness({
+            model,
+            cwd,
+            prompt,
+            maxSteps: 60,
+            timeoutMs: 480_000,
+            replOnly: harness === "git-harness-repl",
+          });
 
     const statusResp = await fetch(`http://127.0.0.1:${srv.port}/status`);
     const ledger = (await statusResp.json()) as {
@@ -488,9 +513,11 @@ async function main() {
   const argv = process.argv.slice(2);
   let expFilter = "all";
   let modelFilter = "all";
+  let harnessFilter = "prime-agent,git-harness";
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--exp" && argv[i + 1]) expFilter = argv[++i]!;
     if (argv[i] === "--model" && argv[i + 1]) modelFilter = argv[++i]!;
+    if (argv[i] === "--harness" && argv[i + 1]) harnessFilter = argv[++i]!;
   }
 
   const repoRoot = path.resolve(import.meta.dirname, "..", "..");
@@ -498,7 +525,7 @@ async function main() {
   const serverScript = path.join(repoRoot, "src", "eval", "arc_agi3_server.py");
 
   const activeModels = MODELS.filter((m) => modelFilter === "all" || m.key === modelFilter);
-  const harnesses: Array<"prime-agent" | "git-harness"> = ["prime-agent", "git-harness"];
+  const harnesses = harnessFilter.split(",") as HarnessKind[];
 
   const exp1Rows: Exp1Row[] = [];
   const exp2Rows: Exp2Row[] = [];

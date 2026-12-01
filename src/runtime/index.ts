@@ -64,6 +64,7 @@ export {
   type PythonReplToolOptions,
 } from "./python-repl-tool.ts";
 export {
+  RLM_REPL_ONLY_SYSTEM_PROMPT,
   createGitReplBindings,
   type GitReplBindingsHandle,
   type GitReplBindingsOptions,
