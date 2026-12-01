@@ -325,8 +325,9 @@ console.log(result.commitSha, result.stopReason, result.assistantText);
 - `src/rpc/` & `src/cli/` — **Layer 5**: thin NDJSON JSON-RPC 2.0 server & streaming interactive/headless CLI.
 - `src/eval/` & `harbor/` — P1 ablation suite, step profiler analyzer, and Harbor benchmark runner adapter.
 
-## Documentation
+## Documentation & Examples
 
+- [examples/README.md](./examples/README.md) — Runnable scripts and reproduction guides for **Self-Evolving Alchemy Lockbox**, **Official ARC-AGI-3 (`vc33`, `ls20`) with Git-native RLM**, and **Prime Agent vs. `git-harness` side-by-side benchmarks**.
 - [DESIGN.md](./DESIGN.md) — First-principles architecture, 6-layer module boundaries, comparative harness study, and Git ref/object schema.
 - [RUBRICS.md](./RUBRICS.md) — Evaluation rubrics: simplicity/decoupling gates, P0 automated invariants, P1 benchmark targets, and Git-first litmus tests.
 - [BENCHMARK_TB21.md](./BENCHMARK_TB21.md) — Full Terminal-Bench v2.1 benchmark report and forensic `v0.5 → v0.7.1` engineering log.
