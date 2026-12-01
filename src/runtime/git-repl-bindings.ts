@@ -1,0 +1,238 @@
+import crypto from "node:crypto";
+import type { SessionStore } from "../session/session-store.ts";
+import { agentRef } from "../session/session-store.ts";
+import type { RecallIndex } from "../memory/recall-index.ts";
+import type { PythonReplRpcHandler } from "./python-repl-tool.ts";
+
+export interface GitReplSubagentRequest {
+  parentSessionRef: string;
+  branchRef: string;
+  name: string;
+  task: string;
+  maxSteps: number;
+  readOnly: boolean;
+  depth: number;
+  signal?: AbortSignal;
+}
+
+export interface GitReplSubagentResult {
+  ok: boolean;
+  branch_ref: string;
+  head_sha: string;
+  summary: string;
+  steps?: number;
+  error?: string;
+}
+
+export interface GitReplBindingsOptions {
+  sessions: SessionStore;
+  recall?: RecallIndex;
+  /**
+   * Optional sub-agent runner for `harness.subagent(...)` and `harness.parallel([...])`.
+   * Each call is assigned an isolated `refs/harness/agents/<name>` branch ref and
+   * enforced against `maxDepth` and `maxParallel`.
+   */
+  runSubagent?: (req: GitReplSubagentRequest) => Promise<GitReplSubagentResult>;
+  /** Current recursion depth (default: `0`). */
+  depth?: number;
+  /** Maximum recursion depth for nested sub-agent calls (default: `2`). */
+  maxDepth?: number;
+  /** Maximum concurrent sub-agents in `harness.parallel([...])` (default: `6`). */
+  maxParallel?: number;
+}
+
+export interface GitReplBindingsHandle {
+  rpcHandlers: Record<string, PythonReplRpcHandler>;
+  /** Short schema hint to pass as `extraDescription` into `createPythonReplTool`. */
+  extraDescription: string;
+  /** All sub-agent branches spawned via `harness.subagent()` / `harness.parallel()`. */
+  getSpawnedSubagents(): GitReplSubagentResult[];
+}
+
+function sanitizeAgentName(raw: unknown, fallbackPrefix = "rlm"): string {
+  const base =
+    typeof raw === "string" && raw.trim().length > 0
+      ? raw
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 32)
+      : fallbackPrefix;
+  const suffix = crypto.randomBytes(3).toString("hex");
+  return `${base || fallbackPrefix}-${suffix}`;
+}
+
+/**
+ * Create Git-native RLM (Recursive Language Model) host-RPC bindings for `python_repl`.
+ *
+ * Exposes the pre-imported `harness` object in Python:
+ *   - `harness.log(limit=20)` — walk immutable session commits on the current Git ref
+ *   - `harness.read_file(sha, path)` — read any historical file snapshot from Git
+ *   - `harness.read_events(sha)` — inspect raw turn events at a commit
+ *   - `harness.diff(from_sha, to_sha)` — diff workspace files between two commits
+ *   - `harness.recall(query, top_k=5)` — cold search via `RecallIndex`
+ *   - `harness.subagent(task, name=None, max_steps=12, read_only=True)` — isolated child branch
+ *   - `harness.parallel(tasks)` — concurrent fan-out of isolated child branches
+ */
+export function createGitReplBindings(options: GitReplBindingsOptions): GitReplBindingsHandle {
+  const depth = options.depth ?? 0;
+  const maxDepth = options.maxDepth ?? 2;
+  const maxParallel = options.maxParallel ?? 6;
+  const spawned: GitReplSubagentResult[] = [];
+  const decoder = new TextDecoder();
+
+  const runOneSubagent = async (
+    params: Record<string, unknown>,
+    parentSessionRef: string,
+    signal?: AbortSignal,
+  ): Promise<GitReplSubagentResult> => {
+    if (!options.runSubagent) {
+      throw new Error("harness.subagent() is not configured on this runtime.");
+    }
+    if (depth >= maxDepth) {
+      throw new Error(`Max subagent recursion depth (${maxDepth}) reached at depth=${depth}.`);
+    }
+    const task = typeof params.task === "string" ? params.task.trim() : "";
+    if (!task) {
+      throw new Error("harness.subagent() requires a non-empty 'task' string.");
+    }
+    const name = sanitizeAgentName(params.name, "rlm");
+    const branchRef = agentRef(name);
+    const maxSteps =
+      typeof params.max_steps === "number" && params.max_steps > 0
+        ? Math.min(30, Math.floor(params.max_steps))
+        : 12;
+    const readOnly = params.read_only !== false;
+
+    const result = await options.runSubagent({
+      parentSessionRef,
+      branchRef,
+      name,
+      task,
+      maxSteps,
+      readOnly,
+      depth: depth + 1,
+      signal,
+    });
+    spawned.push(result);
+    return result;
+  };
+
+  const rpcHandlers: Record<string, PythonReplRpcHandler> = {
+    log(params, ctx) {
+      const limit =
+        typeof params.limit === "number" && params.limit > 0
+          ? Math.min(200, Math.floor(params.limit))
+          : 20;
+      const commits = options.sessions.logFirstParent(ctx.sessionRef, limit);
+      return commits.map((c) => ({
+        sha: c.sha,
+        short_sha: c.sha.slice(0, 8),
+        kind: c.kind,
+        title: c.title,
+        timestamp: c.timestamp,
+        event_count: c.events.length,
+        parents: c.parents,
+      }));
+    },
+
+    read_file(params) {
+      const sha = typeof params.sha === "string" ? params.sha.trim() : "";
+      const relPath = typeof params.path === "string" ? params.path.trim() : "";
+      if (!sha || !relPath) {
+        throw new Error("harness.read_file(sha, path) requires non-empty 'sha' and 'path'.");
+      }
+      const bytes =
+        options.sessions.readCommitFile(sha, relPath) ??
+        (!relPath.startsWith("workspace/")
+          ? options.sessions.readCommitFile(sha, `workspace/${relPath}`)
+          : null);
+      if (!bytes) return null;
+      return decoder.decode(bytes);
+    },
+
+    read_events(params) {
+      const sha = typeof params.sha === "string" ? params.sha.trim() : "";
+      if (!sha) {
+        throw new Error("harness.read_events(sha) requires a non-empty 'sha'.");
+      }
+      const fullSha = options.sessions.resolveShortSha(sha);
+      const rec = options.sessions.readCommit(fullSha);
+      return {
+        sha: rec.sha,
+        kind: rec.kind,
+        title: rec.title,
+        parents: rec.parents,
+        timestamp: rec.timestamp,
+        events: rec.events,
+      };
+    },
+
+    diff(params) {
+      const fromSha = typeof params.from_sha === "string" ? params.from_sha.trim() : "";
+      const toSha = typeof params.to_sha === "string" ? params.to_sha.trim() : "";
+      if (!fromSha || !toSha) {
+        throw new Error("harness.diff(from_sha, to_sha) requires both 'from_sha' and 'to_sha'.");
+      }
+      return options.sessions.diffCommits(fromSha, toSha);
+    },
+
+    recall(params) {
+      if (!options.recall) {
+        throw new Error("harness.recall() is not enabled (no RecallIndex attached).");
+      }
+      const query = typeof params.query === "string" ? params.query.trim() : "";
+      if (!query) {
+        throw new Error("harness.recall(query) requires a non-empty 'query'.");
+      }
+      const topK =
+        typeof params.top_k === "number" && params.top_k > 0
+          ? Math.min(20, Math.floor(params.top_k))
+          : 5;
+      return options.recall.search({ query, topK });
+    },
+
+    async subagent(params, ctx) {
+      return runOneSubagent(params, ctx.sessionRef, ctx.signal);
+    },
+
+    async parallel(params, ctx) {
+      const rawTasks = params.tasks;
+      if (!Array.isArray(rawTasks) || rawTasks.length === 0) {
+        throw new Error("harness.parallel(tasks) requires a non-empty list of task dicts.");
+      }
+      if (rawTasks.length > maxParallel) {
+        throw new Error(
+          `harness.parallel() received ${rawTasks.length} tasks, exceeding maxParallel=${maxParallel}.`,
+        );
+      }
+      return Promise.all(
+        rawTasks.map((t) =>
+          runOneSubagent(
+            (typeof t === "object" && t !== null ? t : {}) as Record<string, unknown>,
+            ctx.sessionRef,
+            ctx.signal,
+          ),
+        ),
+      );
+    },
+  };
+
+  const parts = [
+    "Pre-imported Git-native `harness` module is available:",
+    "`harness.log(limit=20)`, `harness.read_file(sha, path)`, `harness.read_events(sha)`, `harness.diff(from_sha, to_sha)`",
+  ];
+  if (options.recall) parts.push("`harness.recall(query, top_k=5)`");
+  if (options.runSubagent && depth < maxDepth) {
+    parts.push(
+      "`harness.subagent(task, name=None, max_steps=12, read_only=True)`, `harness.parallel([{\"name\": ..., \"task\": ...}, ...])`",
+    );
+  }
+
+  return {
+    rpcHandlers,
+    extraDescription: parts.join(" "),
+    getSpawnedSubagents: () => [...spawned],
+  };
+}

@@ -40,6 +40,7 @@ import {
   AnthropicAdapter,
   OpenAICompatAdapter,
   createCoreTools,
+  createGitReplBindings,
   createPythonReplTool,
   createStuckLoopHook,
   type ModelAdapter,
@@ -51,6 +52,8 @@ interface CliArgs {
   targetLevels: number;
   maxSteps: number;
   maxActions: number;
+  singleRun: boolean;
+  enableRlm: boolean;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -58,6 +61,8 @@ function parseArgs(argv: string[]): CliArgs {
   let targetLevels = 2;
   let maxSteps = 22;
   let maxActions = 80;
+  let singleRun = false;
+  let enableRlm = true;
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -65,8 +70,10 @@ function parseArgs(argv: string[]): CliArgs {
     else if (a === "--target-levels" && argv[i + 1]) targetLevels = Number(argv[++i]!);
     else if (a === "--max-steps" && argv[i + 1]) maxSteps = Number(argv[++i]!);
     else if (a === "--max-actions" && argv[i + 1]) maxActions = Number(argv[++i]!);
+    else if (a === "--single-run") singleRun = true;
+    else if (a === "--no-rlm") enableRlm = false;
   }
-  return { gameId, targetLevels, maxSteps, maxActions };
+  return { gameId, targetLevels, maxSteps, maxActions, singleRun, enableRlm };
 }
 
 function makeAdapter(): ModelAdapter {
@@ -239,6 +246,7 @@ async function runArcEpisode(opts: {
   maxSteps: number;
   maxActions: number;
   memory?: MemoryStore;
+  enableRlm?: boolean;
 }): Promise<ArcEpisodeMetrics> {
   const bridge = await ArcBridge.start({
     bridgeScript: opts.bridgeScript,
@@ -247,10 +255,80 @@ async function runArcEpisode(opts: {
     outputDir: opts.workspaceRoot,
   });
 
+  let subagentCalls = 0;
+  const rlmBindings = opts.enableRlm
+    ? createGitReplBindings({
+        sessions: opts.sessions,
+        maxDepth: 1,
+        maxParallel: 4,
+        async runSubagent(req) {
+          subagentCalls += 1;
+          // Child sub-agent is read-only (cannot waste live game actions), but can read
+          // ALL parent Git history frames via its own `harness.log/read_file` in python_repl.
+          const childBindings = createGitReplBindings({
+            sessions: opts.sessions,
+            depth: req.depth,
+            maxDepth: 1,
+          });
+          // Rebind `log` to read from the parent session ref so child can inspect parent frames
+          const origLog = childBindings.rpcHandlers.log!;
+          childBindings.rpcHandlers.log = (params, ctx) =>
+            origLog(params, { ...ctx, sessionRef: req.parentSessionRef });
+
+          const childRepl = createPythonReplTool({
+            cwd: opts.workspaceRoot,
+            defaultTimeoutMs: 20_000,
+            rpcHandlers: childBindings.rpcHandlers,
+            extraDescription: childBindings.extraDescription,
+          });
+          const childCore = createCoreTools().filter((t) => t.schema.name === "read");
+          try {
+            let childSteps = 0;
+            const childRuntime = new AgentRuntime({
+              sessions: opts.sessions,
+              model: opts.model,
+              workspaceRoot: opts.workspaceRoot,
+              tools: [...childCore, childRepl.tool],
+              allowOutsideWorkspace: false,
+              defaultMaxSteps: req.maxSteps,
+              defaultCheckpointEverySteps: 1,
+              stepTimeoutMs: 120_000,
+              onProfile() {
+                childSteps += 1;
+              },
+            });
+            const res = await childRuntime.runTurn({
+              sessionRef: req.branchRef,
+              systemPrompt:
+                "You are an offline hypothesis-testing analyst sub-agent for an ARC-AGI-3 puzzle. " +
+                "Use `python_repl` (with `harness.log()`, `harness.read_file(sha, 'frame.json')`) and `read` (`frame.png`) " +
+                "to analyze historical frames, verify formal transition/win rules, or compute exact BFS/search plans. " +
+                "Return a concise, concrete, verified answer.",
+              userInput: req.task,
+            });
+            console.log(
+              `    [${opts.label}] RLM subagent '${req.name}' finished (${childSteps} steps, branch=${req.branchRef})`,
+            );
+            return {
+              ok: true,
+              branch_ref: req.branchRef,
+              head_sha: res.commitSha,
+              summary: res.finalText ?? "",
+              steps: childSteps,
+            };
+          } finally {
+            childRepl.close();
+          }
+        },
+      })
+    : null;
+
   const repl = createPythonReplTool({
     cwd: opts.workspaceRoot,
-    defaultTimeoutMs: 15_000,
+    defaultTimeoutMs: opts.enableRlm ? 180_000 : 15_000,
     onRewind: (listener) => opts.sessions.onRewind(listener),
+    rpcHandlers: rlmBindings?.rpcHandlers,
+    extraDescription: rlmBindings?.extraDescription,
   });
 
   let latest: BridgeResponse = await bridge.send({ cmd: "reset" });
@@ -373,6 +451,11 @@ async function runArcEpisode(opts: {
       "Strategy:",
       "- Start by reading `frame.png` AND using `python_repl` to find all colored objects and their exact bounding boxes / centers.",
       "- Form clear hypotheses about what each action/click does, test them methodically, and verify with diffs.",
+      ...(opts.enableRlm
+        ? [
+            "- RLM Git-Native History & Sub-agents in `python_repl`: the pre-imported `harness` module lets you inspect ALL historical `frame.json` snapshots (`harness.log(limit=30)`, `harness.read_file(sha, 'frame.json')`) AND fan out offline hypothesis-testing sub-agents (`harness.subagent(...)` / `harness.parallel([...])`) to deduce exact formal transition/win rules and write a verified Python BFS/solver before spending live actions on complex levels!",
+          ]
+        : []),
       "- Batch deterministic move sequences in one `arc_step` call when you are confident, to save LLM steps.",
       `- Goal: clear at least ${opts.targetLevels} level(s) within ${opts.maxActions} game actions and ${opts.maxSteps} LLM steps.`,
       "- Once you reach the target levels (or run out of budget), stop and give a concise summary of the exact game mechanics you discovered.",
@@ -425,7 +508,7 @@ async function main() {
 
   console.log(`\n=== Live ARC-AGI-3 Self-Evolving Benchmark ===`);
   console.log(`Model:         ${process.env.HARNESS_MODEL} (${process.env.HARNESS_PROVIDER ?? "openai"})`);
-  console.log(`Game:          ${args.gameId}`);
+  console.log(`Game:          ${args.gameId} | RLM python_repl: ${args.enableRlm ? "ON" : "OFF"}`);
   console.log(`Target levels: ${args.targetLevels} | Budget: ${args.maxSteps} LLM steps / ${args.maxActions} actions\n`);
 
   // Shared Git repo for Episode 1 + CollaborationStore + MemoryStore
@@ -438,9 +521,9 @@ async function main() {
   // -------------------------------------------------------------------------
   // Phase 1: Cold Discovery (Episode 1)
   // -------------------------------------------------------------------------
-  console.log(`[1/4] Episode 1 (Cold Discovery on ${args.gameId})...`);
+  console.log(`[1/${args.singleRun ? 1 : 4}] Episode 1 (Cold Discovery on ${args.gameId})...`);
   const ep1 = await runArcEpisode({
-    label: "Episode 1 (Cold Discovery)",
+    label: args.enableRlm ? "RLM Episode 1 (Cold)" : "Episode 1 (Cold Discovery)",
     gameId: args.gameId,
     bridgeScript,
     cacheDir,
@@ -452,10 +535,16 @@ async function main() {
     targetLevels: args.targetLevels,
     maxSteps: args.maxSteps,
     maxActions: args.maxActions,
+    enableRlm: args.enableRlm,
   });
   console.log(
-    `  -> levels=${ep1.levelsCompleted}/${ep1.winLevels}, actions=${ep1.totalActions}, steps=${ep1.steps}, in=${ep1.tokensIn}, out=${ep1.tokensOut}, wall=${ep1.wallSec.toFixed(1)}s`,
+    `  -> levels=${ep1.levelsCompleted}/${ep1.winLevels}, per_lvl=[${ep1.levelClearActions.join(",")}], actions=${ep1.totalActions}, steps=${ep1.steps}, in=${ep1.tokensIn}, out=${ep1.tokensOut}, wall=${ep1.wallSec.toFixed(1)}s`,
   );
+
+  if (args.singleRun) {
+    fs.rmSync(evoWorkspace, { recursive: true, force: true });
+    return;
+  }
 
   // -------------------------------------------------------------------------
   // Phase 2: Refiner + CollaborationStore Review Gate -> refs/harness/memory
@@ -556,6 +645,7 @@ async function main() {
     targetLevels: args.targetLevels,
     maxSteps: args.maxSteps,
     maxActions: args.maxActions,
+    enableRlm: args.enableRlm,
   });
   console.log(
     `  -> levels=${armA.levelsCompleted}/${armA.winLevels}, actions=${armA.totalActions}, steps=${armA.steps}, in=${armA.tokensIn}, out=${armA.tokensOut}, wall=${armA.wallSec.toFixed(1)}s`,

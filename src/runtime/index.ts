@@ -59,6 +59,14 @@ export {
 } from "./hooks.ts";
 export {
   createPythonReplTool,
+  type PythonReplRpcHandler,
   type PythonReplToolHandle,
   type PythonReplToolOptions,
 } from "./python-repl-tool.ts";
+export {
+  createGitReplBindings,
+  type GitReplBindingsHandle,
+  type GitReplBindingsOptions,
+  type GitReplSubagentRequest,
+  type GitReplSubagentResult,
+} from "./git-repl-bindings.ts";
