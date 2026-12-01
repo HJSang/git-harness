@@ -59,6 +59,7 @@ export {
 } from "./hooks.ts";
 export {
   createPythonReplTool,
+  type PythonReplRpcContext,
   type PythonReplRpcHandler,
   type PythonReplToolHandle,
   type PythonReplToolOptions,

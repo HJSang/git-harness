@@ -191,3 +191,83 @@ test("Git-native RLM python_repl: enforces maxDepth recursion limit", async () =
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("Git-native RLM python_repl: harness.view_image attaches workspace & historical Git PNGs and blocks path escape", async () => {
+  const repo = makeTempRepo();
+  const store = new GitCliStore({ repoRoot: repo });
+  const sessions = new SessionStore(store);
+  const ref = sessionRef("rlm-vision");
+
+  // 1x1 valid PNG bytes (version 1) and slightly different bytes (version 2)
+  const pngV1 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  const pngV2 = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+
+  fs.writeFileSync(path.join(repo, "frame.png"), pngV1);
+  const sha1 = sessions.commitTurn({
+    sessionRef: ref,
+    title: "frame v1",
+    events: [{ type: "user", content: "v1" }],
+    snapshotWorkspace: true,
+  });
+
+  fs.writeFileSync(path.join(repo, "frame.png"), pngV2);
+  sessions.commitTurn({
+    sessionRef: ref,
+    title: "frame v2",
+    events: [{ type: "user", content: "v2" }],
+    snapshotWorkspace: true,
+  });
+
+  const bindings = createGitReplBindings({ sessions });
+  const repl = createPythonReplTool({
+    cwd: repo,
+    defaultTimeoutMs: 10_000,
+    rpcHandlers: bindings.rpcHandlers,
+  });
+
+  try {
+    // 1. Attach both current workspace frame.png AND historical commit sha1 frame.png in one REPL turn
+    const res = await repl.tool.execute(
+      {
+        code: `
+import json
+r_cur = harness.view_image("frame.png")
+r_old = harness.view_image("frame.png", sha="${sha1}")
+print(json.dumps({"cur": r_cur, "old": r_old}))
+`,
+      },
+      { workspaceRoot: repo, sessionRef: ref },
+    );
+    assert.equal(res.isError, false, res.output);
+    assert.equal(res.images?.length, 2);
+    assert.equal(res.images?.[0]?.mimeType, "image/png");
+    assert.equal(res.images?.[0]?.data, pngV2.toString("base64"));
+    assert.equal(res.images?.[1]?.mimeType, "image/png");
+    assert.equal(res.images?.[1]?.data, pngV1.toString("base64"));
+
+    // 2. Subsequent REPL turn without view_image must NOT leak prior images
+    const res2 = await repl.tool.execute(
+      { code: `print("no images here")` },
+      { workspaceRoot: repo, sessionRef: ref },
+    );
+    assert.equal(res2.isError, false);
+    assert.equal(res2.images, undefined);
+
+    // 3. Path escape is blocked
+    const res3 = await repl.tool.execute(
+      { code: `harness.view_image("../outside.png")` },
+      { workspaceRoot: repo, sessionRef: ref },
+    );
+    assert.equal(res3.isError, true);
+    assert.match(res3.output, /escapes workspace boundary/);
+  } finally {
+    repl.close();
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

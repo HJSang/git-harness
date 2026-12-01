@@ -1,8 +1,19 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import type { SessionStore } from "../session/session-store.ts";
 import { agentRef } from "../session/session-store.ts";
 import type { RecallIndex } from "../memory/recall-index.ts";
 import type { PythonReplRpcHandler } from "./python-repl-tool.ts";
+
+const IMAGE_MIME_BY_EXT: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+const MAX_VIEW_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export interface GitReplSubagentRequest {
   parentSessionRef: string;
@@ -66,8 +77,8 @@ function sanitizeAgentName(raw: unknown, fallbackPrefix = "rlm"): string {
 export const RLM_REPL_ONLY_SYSTEM_PROMPT = [
   "You are an autonomous coding & reasoning agent operating inside a single persistent Python REPL (`python_repl`).",
   "Everything is programmatic: use Python (`subprocess`, `pathlib`, `json`, `numpy`, etc.) to inspect files, run CLI commands, compute diffs, and write/verify solvers inside a single REPL call rather than spending one LLM turn per shell command.",
-  "Variables, helper functions, and imports persist across `python_repl` calls. The pre-imported Git-native `harness` module (`harness.log()`, `harness.read_file(sha, path)`, `harness.diff()`, `harness.subagent()`, `harness.parallel()`) gives you immutable access to prior workspace snapshots and parallel offline sub-agents.",
-  "Workflow: write small reusable helper functions in Python (e.g. `status()`, `step(...)`, `find_objects(grid)`), test hypotheses programmatically, and batch deterministic action sequences in code.",
+  "Variables, helper functions, and imports persist across `python_repl` calls. The pre-imported Git-native `harness` module (`harness.log()`, `harness.read_file(sha, path)`, `harness.view_image(path, sha=None)`, `harness.diff()`, `harness.subagent()`, `harness.parallel()`) gives you immutable access to prior workspace snapshots, multimodal image viewing (e.g. `harness.view_image('frame.png')` or plots you render), and parallel offline sub-agents.",
+  "Workflow: write small reusable helper functions in Python (e.g. `status()`, `step(...)`, `find_objects(grid)`), call `harness.view_image(...)` whenever visual inspection helps, test hypotheses programmatically, and batch deterministic action sequences in code.",
 ].join("\n");
 
 /**
@@ -200,6 +211,61 @@ export function createGitReplBindings(options: GitReplBindingsOptions): GitReplB
       return options.recall.search({ query, topK });
     },
 
+    view_image(params, ctx) {
+      const relPath = typeof params.path === "string" ? params.path.trim() : "";
+      if (!relPath) {
+        throw new Error("harness.view_image(path, sha=None) requires a non-empty 'path'.");
+      }
+      const ext = path.extname(relPath).toLowerCase();
+      const mimeType = IMAGE_MIME_BY_EXT[ext];
+      if (!mimeType) {
+        throw new Error(
+          `harness.view_image unsupported extension '${ext}' (supported: ${Object.keys(IMAGE_MIME_BY_EXT).join(", ")}).`,
+        );
+      }
+
+      const sha = typeof params.sha === "string" && params.sha.trim().length > 0 ? params.sha.trim() : null;
+      let bytes: Uint8Array;
+      if (sha) {
+        const hit =
+          options.sessions.readCommitFile(sha, relPath) ??
+          (!relPath.startsWith("workspace/")
+            ? options.sessions.readCommitFile(sha, `workspace/${relPath}`)
+            : null);
+        if (!hit) {
+          throw new Error(`Image '${relPath}' not found in commit '${sha}'.`);
+        }
+        bytes = hit;
+      } else {
+        const root = path.resolve(ctx.workspaceRoot);
+        const resolved = path.resolve(root, relPath);
+        if (resolved !== root && !resolved.startsWith(root + path.sep)) {
+          throw new Error(`Path '${relPath}' escapes workspace boundary.`);
+        }
+        if (!fs.existsSync(resolved)) {
+          throw new Error(`Image file '${relPath}' does not exist in workspace.`);
+        }
+        bytes = fs.readFileSync(resolved);
+      }
+
+      if (bytes.byteLength > MAX_VIEW_IMAGE_BYTES) {
+        throw new Error(
+          `Image '${relPath}' is ${bytes.byteLength} bytes (exceeds ${MAX_VIEW_IMAGE_BYTES} byte limit).`,
+        );
+      }
+      ctx.attachImage({
+        mimeType,
+        data: Buffer.from(bytes).toString("base64"),
+      });
+      return {
+        ok: true,
+        path: relPath,
+        mime_type: mimeType,
+        bytes: bytes.byteLength,
+        sha,
+      };
+    },
+
     async subagent(params, ctx) {
       return runOneSubagent(params, ctx.sessionRef, ctx.signal);
     },
@@ -230,6 +296,7 @@ export function createGitReplBindings(options: GitReplBindingsOptions): GitReplB
     "Pre-imported Git-native `harness` module is available:",
     "`harness.log(limit=20)` -> list of `{sha, short_sha, kind, title, event_count}`,",
     "`harness.read_file(sha, path)` -> UTF-8 string or None,",
+    "`harness.view_image(path, sha=None)` -> attach a workspace or historical Git image (.png/.jpg/.webp/.gif) directly to this turn for visual inspection,",
     "`harness.read_events(sha)`, `harness.diff(from_sha, to_sha)`.",
   ];
   if (options.recall) parts.push("`harness.recall(query, top_k=5)` -> cold search hits.");

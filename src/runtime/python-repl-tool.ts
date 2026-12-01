@@ -1,10 +1,15 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import crypto from "node:crypto";
-import type { Tool, ToolExecutionContext, ToolResult } from "./types.ts";
+import type { ImageAttachment, Tool, ToolExecutionContext, ToolResult } from "./types.ts";
+
+export interface PythonReplRpcContext extends ToolExecutionContext {
+  /** Attach a multimodal image to the current `python_repl` ToolResult. */
+  attachImage(img: ImageAttachment): void;
+}
 
 export type PythonReplRpcHandler = (
   params: Record<string, unknown>,
-  ctx: ToolExecutionContext,
+  ctx: PythonReplRpcContext,
 ) => Promise<unknown> | unknown;
 
 export interface PythonReplToolOptions {
@@ -91,6 +96,9 @@ class _HarnessBridge:
     def parallel(self, tasks):
         return self.call("parallel", tasks=tasks)
 
+    def view_image(self, path, sha=None):
+        return self.call("view_image", path=path, sha=sha)
+
 _HARNESS = _HarnessBridge()
 _G = {"__name__": "__main__", "harness": _HARNESS}
 
@@ -148,7 +156,8 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
   let stdoutBuffer = "";
   let pendingResolve: ((res: { ok: boolean; output: string }) => void) | null = null;
   let pendingReject: ((err: Error) => void) | null = null;
-  let activeCtx: ToolExecutionContext | null = null;
+  let activeCtx: PythonReplRpcContext | null = null;
+  let pendingImages: ImageAttachment[] = [];
   let pendingResetNotice: string | null = null;
 
   function killWorker(reason?: string): void {
@@ -156,6 +165,7 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
     child = null;
     stdoutBuffer = "";
     activeCtx = null;
+    pendingImages = [];
     if (proc && !proc.killed) {
       try {
         proc.kill("SIGKILL");
@@ -335,7 +345,15 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
       }
 
       try {
-        activeCtx = ctx;
+        pendingImages = [];
+        activeCtx = {
+          ...ctx,
+          attachImage(img: ImageAttachment) {
+            if (pendingImages.length < 4) {
+              pendingImages.push(img);
+            }
+          },
+        };
         const result = await new Promise<{ ok: boolean; output: string }>((resolve, reject) => {
           pendingResolve = resolve;
           pendingReject = reject;
@@ -375,9 +393,12 @@ export function createPythonReplTool(options: PythonReplToolOptions = {}): Pytho
         const baseOutput = result.output || (result.ok ? "(no output)" : "(error with no output)");
         const notice = pendingResetNotice;
         pendingResetNotice = null;
+        const attached = pendingImages.length > 0 ? [...pendingImages] : undefined;
+        pendingImages = [];
         return {
           output: notice ? `${notice}\n${baseOutput}` : baseOutput,
           isError: !result.ok,
+          ...(attached ? { images: attached } : {}),
         };
       } catch (err) {
         return { output: (err as Error).message, isError: true };
