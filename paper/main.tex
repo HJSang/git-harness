@@ -588,7 +588,7 @@ First, all Terminal-Bench v2.1 runs use a single seed ($k = 1$) and $n = 15$ cro
 Second, RQ1 used one OpenAI-compatible endpoint, Anthropic dollar figures rely on effective unit rates inferred from Claude Code's usage ledger (not a published rate card), and live KV-cache hits still depend on provider-side TTLs and eviction outside the harness.
 Third, boundary-only subagent merges intentionally give up mid-flight peer steering (unlike queue-based systems such as Prime Agent~\citep{karten2026primeagent}), and Layer~4's memory promotion gates are covered by unit tests, not an adversarial memory-poisoning benchmark.
 Addressing these bounds requires multi-seed evaluation of the frozen runtime on held-out benchmarks.
-Appendix~\ref{app:rlm-continual} reports exploratory single-seed case studies extending the same Git substrate to gated continual learning and a single-REPL multimodal RLM mode compared head-to-head against Prime Agent, with runnable reproduction scripts in \texttt{examples/}.
+Appendix~\ref{app:rlm-continual} reports exploratory single-seed case studies extending the same Git substrate to gated continual learning and a single-REPL multimodal RLM mode compared head-to-head against Prime Agent.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
