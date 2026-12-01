@@ -44,6 +44,7 @@ import {
   createPythonReplTool,
   createStuckLoopHook,
   type ModelAdapter,
+  type RuntimeHook,
   type ToolDefinition,
 } from "../runtime/index.ts";
 
@@ -420,10 +421,11 @@ async function runArcEpisode(opts: {
     // Only expose `read` (sandboxed to workspace) + `python_repl` + `arc_step`. No `bash`!
     const coreTools = createCoreTools().filter((t) => t.schema.name === "read");
 
-    const rlmTriggerHook = opts.enableRlm
+    const rlmTriggerHook: RuntimeHook | null = opts.enableRlm
       ? {
           name: "rlm-trigger",
-          beforeModel(input: { messages: Array<{ role: string; content: string }> }) {
+          postTool(ctx) {
+            if (ctx.toolName !== "arc_step") return undefined;
             const curLevel = latest.levels_completed ?? 0;
             if (
               actionsOnCurrentLevel >= 18 &&
@@ -431,33 +433,30 @@ async function runArcEpisode(opts: {
               rlmTriggeredOnLevel !== curLevel
             ) {
               rlmTriggeredOnLevel = curLevel;
-              return {
-                messages: [
-                  ...input.messages,
-                  {
-                    role: "user",
-                    content: [
-                      `[Harness RLM Trigger: You have spent ${actionsOnCurrentLevel} live actions on Level ${curLevel + 1} without clearing it.]`,
-                      "Pause live `arc_step` clicks for ONE turn and use `python_repl` to run parallel offline hypothesis/solver sub-agents over Git frame history:",
-                      "```python",
-                      "res = harness.parallel([",
-                      "    {'name': 'model', 'task': 'Use harness.log(25) and harness.read_file(sha, \"frame.json\") to deduce the exact button transition rules and win condition for the current level.', 'max_steps': 8},",
-                      "    {'name': 'bfs',   'task': 'Write and verify a Python BFS/search plan over the current frame.json button effects and return the exact click sequence to solve this level.', 'max_steps': 8},",
-                      "])",
-                      "for r in res:",
-                      "    print(r['branch_ref'], '->', r['summary'])",
-                      "```",
-                    ].join("\n"),
-                  },
-                ],
-              };
+              console.log(
+                `    [${opts.label}] RLM Trigger FIRED on Level ${curLevel + 1} (actions_on_level=${actionsOnCurrentLevel})`,
+              );
+              const notice = [
+                "",
+                `[Harness RLM Trigger: You have spent ${actionsOnCurrentLevel} live actions on Level ${curLevel + 1} without clearing it.]`,
+                "Pause live `arc_step` clicks for ONE turn and use `python_repl` to run parallel offline hypothesis/solver sub-agents over Git frame history:",
+                "```python",
+                "res = harness.parallel([",
+                "    {'name': 'model', 'task': 'Use harness.log(25) and harness.read_file(sha, \"frame.json\") to deduce the exact transition rules and win condition for the current level.', 'max_steps': 8},",
+                "    {'name': 'bfs',   'task': 'Write and verify a Python BFS/search plan over the current frame.json and return the exact action sequence to solve this level.', 'max_steps': 8},",
+                "])",
+                "for r in res:",
+                "    print(r['branch_ref'], '->', r['summary'])",
+                "```",
+              ].join("\n");
+              return { ...ctx.result, output: `${ctx.result.output}\n${notice}` };
             }
             return undefined;
           },
         }
       : null;
 
-    const hooks = [
+    const hooks: RuntimeHook[] = [
       createStuckLoopHook({ sessions: opts.sessions, subagentsEnabled: false }),
       ...(rlmTriggerHook ? [rlmTriggerHook] : []),
       ...(opts.memory ? [createPinnedMemoryHook(opts.memory)] : []),
