@@ -221,12 +221,17 @@ export function createGitReplBindings(options: GitReplBindingsOptions): GitReplB
 
   const parts = [
     "Pre-imported Git-native `harness` module is available:",
-    "`harness.log(limit=20)`, `harness.read_file(sha, path)`, `harness.read_events(sha)`, `harness.diff(from_sha, to_sha)`",
+    "`harness.log(limit=20)` -> list of `{sha, short_sha, kind, title, event_count}`,",
+    "`harness.read_file(sha, path)` -> UTF-8 string or None,",
+    "`harness.read_events(sha)`, `harness.diff(from_sha, to_sha)`.",
   ];
-  if (options.recall) parts.push("`harness.recall(query, top_k=5)`");
+  if (options.recall) parts.push("`harness.recall(query, top_k=5)` -> cold search hits.");
   if (options.runSubagent && depth < maxDepth) {
     parts.push(
-      "`harness.subagent(task, name=None, max_steps=12, read_only=True)`, `harness.parallel([{\"name\": ..., \"task\": ...}, ...])`",
+      "Offline sub-agents (return `{ok, branch_ref, head_sha, summary, steps}`): " +
+        "`harness.subagent(task, name='hyp', max_steps=10)` or " +
+        "`res = harness.parallel([{'name': 'hyp1', 'task': '...'}, {'name': 'hyp2', 'task': '...'}]); print([(r['branch_ref'], r['summary']) for r in res])`. " +
+        "Trigger: when stuck or facing a complex multi-step problem, call `harness.parallel(...)` to test hypotheses or synthesize a verified solver offline before taking more irreversible actions.",
     );
   }
 

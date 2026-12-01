@@ -263,6 +263,7 @@ async function runArcEpisode(opts: {
         maxParallel: 4,
         async runSubagent(req) {
           subagentCalls += 1;
+          subagentCallsOnCurrentLevel += 1;
           // Child sub-agent is read-only (cannot waste live game actions), but can read
           // ALL parent Git history frames via its own `harness.log/read_file` in python_repl.
           const childBindings = createGitReplBindings({
@@ -335,6 +336,9 @@ async function runArcEpisode(opts: {
   const actionLog: string[] = [];
   const levelClearActions: number[] = [];
   let prevLevels = latest.levels_completed ?? 0;
+  let actionsOnCurrentLevel = 0;
+  let rlmTriggeredOnLevel = -1;
+  let subagentCallsOnCurrentLevel = 0;
 
   const arcStepTool: ToolDefinition = {
     schema: {
@@ -385,12 +389,15 @@ async function runArcEpisode(opts: {
         return { output: `arc_step error: ${resp.error ?? "unknown"}`, isError: true };
       }
       latest = resp;
+      actionsOnCurrentLevel += resp.actions_executed ?? clipped.length;
       const curLevels = resp.levels_completed ?? 0;
       if (curLevels > prevLevels) {
         const curActions = resp.total_actions ?? 0;
         const prevClearTotal = levelClearActions.reduce((a, b) => a + b, 0);
         levelClearActions.push(curActions - prevClearTotal);
         prevLevels = curLevels;
+        actionsOnCurrentLevel = 0;
+        subagentCallsOnCurrentLevel = 0;
         console.log(
           `    [${opts.label}] Cleared Level ${curLevels}/${resp.win_levels} (lvl_actions=${levelClearActions[levelClearActions.length - 1]}, total_actions=${curActions})`,
         );
@@ -413,8 +420,46 @@ async function runArcEpisode(opts: {
     // Only expose `read` (sandboxed to workspace) + `python_repl` + `arc_step`. No `bash`!
     const coreTools = createCoreTools().filter((t) => t.schema.name === "read");
 
+    const rlmTriggerHook = opts.enableRlm
+      ? {
+          name: "rlm-trigger",
+          beforeModel(input: { messages: Array<{ role: string; content: string }> }) {
+            const curLevel = latest.levels_completed ?? 0;
+            if (
+              actionsOnCurrentLevel >= 18 &&
+              subagentCallsOnCurrentLevel === 0 &&
+              rlmTriggeredOnLevel !== curLevel
+            ) {
+              rlmTriggeredOnLevel = curLevel;
+              return {
+                messages: [
+                  ...input.messages,
+                  {
+                    role: "user",
+                    content: [
+                      `[Harness RLM Trigger: You have spent ${actionsOnCurrentLevel} live actions on Level ${curLevel + 1} without clearing it.]`,
+                      "Pause live `arc_step` clicks for ONE turn and use `python_repl` to run parallel offline hypothesis/solver sub-agents over Git frame history:",
+                      "```python",
+                      "res = harness.parallel([",
+                      "    {'name': 'model', 'task': 'Use harness.log(25) and harness.read_file(sha, \"frame.json\") to deduce the exact button transition rules and win condition for the current level.', 'max_steps': 8},",
+                      "    {'name': 'bfs',   'task': 'Write and verify a Python BFS/search plan over the current frame.json button effects and return the exact click sequence to solve this level.', 'max_steps': 8},",
+                      "])",
+                      "for r in res:",
+                      "    print(r['branch_ref'], '->', r['summary'])",
+                      "```",
+                    ].join("\n"),
+                  },
+                ],
+              };
+            }
+            return undefined;
+          },
+        }
+      : null;
+
     const hooks = [
       createStuckLoopHook({ sessions: opts.sessions, subagentsEnabled: false }),
+      ...(rlmTriggerHook ? [rlmTriggerHook] : []),
       ...(opts.memory ? [createPinnedMemoryHook(opts.memory)] : []),
     ];
 
@@ -453,7 +498,19 @@ async function runArcEpisode(opts: {
       "- Form clear hypotheses about what each action/click does, test them methodically, and verify with diffs.",
       ...(opts.enableRlm
         ? [
-            "- RLM Git-Native History & Sub-agents in `python_repl`: the pre-imported `harness` module lets you inspect ALL historical `frame.json` snapshots (`harness.log(limit=30)`, `harness.read_file(sha, 'frame.json')`) AND fan out offline hypothesis-testing sub-agents (`harness.subagent(...)` / `harness.parallel([...])`) to deduce exact formal transition/win rules and write a verified Python BFS/solver before spending live actions on complex levels!",
+            "- RLM Git-Native History & Parallel Sub-Agents in `python_repl`:",
+            "  Trigger condition: whenever a level is non-trivial (>= 15 actions without clearing, or unclear mechanics), STOP guessing with live clicks and delegate offline analysis via `harness.parallel([...])`.",
+            "  Exact schema & few-shot example:",
+            "  ```python",
+            "  commits = harness.log(limit=20)  # [{'sha', 'short_sha', 'title', ...}]",
+            "  prev_frame = json.loads(harness.read_file(commits[1]['sha'], 'frame.json'))",
+            "  res = harness.parallel([",
+            "      {'name': 'rules', 'task': 'Inspect recent frames via harness.log() + harness.read_file() and state the exact transition & win rule.', 'max_steps': 8},",
+            "      {'name': 'plan',  'task': 'Run a Python BFS/search on frame.json and return the minimal click sequence.', 'max_steps': 8},",
+            "  ])",
+            "  # Each item in `res` is {'ok': bool, 'branch_ref': str, 'head_sha': str, 'summary': str, 'steps': int}",
+            "  for r in res: print(r['branch_ref'], r['summary'])",
+            "  ```",
           ]
         : []),
       "- Batch deterministic move sequences in one `arc_step` call when you are confident, to save LLM steps.",
