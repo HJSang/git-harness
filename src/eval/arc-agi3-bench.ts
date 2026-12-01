@@ -222,6 +222,7 @@ interface ArcEpisodeMetrics {
   headSha: string;
   finalSummary: string;
   actionLog: string[];
+  levelClearActions: number[];
 }
 
 async function runArcEpisode(opts: {
@@ -254,6 +255,8 @@ async function runArcEpisode(opts: {
 
   let latest: BridgeResponse = await bridge.send({ cmd: "reset" });
   const actionLog: string[] = [];
+  const levelClearActions: number[] = [];
+  let prevLevels = latest.levels_completed ?? 0;
 
   const arcStepTool: ToolDefinition = {
     schema: {
@@ -304,6 +307,16 @@ async function runArcEpisode(opts: {
         return { output: `arc_step error: ${resp.error ?? "unknown"}`, isError: true };
       }
       latest = resp;
+      const curLevels = resp.levels_completed ?? 0;
+      if (curLevels > prevLevels) {
+        const curActions = resp.total_actions ?? 0;
+        const prevClearTotal = levelClearActions.reduce((a, b) => a + b, 0);
+        levelClearActions.push(curActions - prevClearTotal);
+        prevLevels = curLevels;
+        console.log(
+          `    [${opts.label}] Cleared Level ${curLevels}/${resp.win_levels} (lvl_actions=${levelClearActions[levelClearActions.length - 1]}, total_actions=${curActions})`,
+        );
+      }
       const desc = clipped
         .map((a) => (a.action === 6 ? `A6(${a.x},${a.y})` : `A${a.action}`))
         .join(",");
@@ -395,6 +408,7 @@ async function runArcEpisode(opts: {
       headSha: result.commitSha,
       finalSummary: result.finalText ?? "",
       actionLog,
+      levelClearActions,
     };
   } finally {
     repl.close();
@@ -577,12 +591,12 @@ async function main() {
   console.log("\n=== ARC-AGI-3 Self-Evolving Benchmark Summary ===");
   console.log(`Game: ${args.gameId} | Model: ${process.env.HARNESS_MODEL}`);
   console.log(
-    "| Run | Levels | Actions | Steps | In Tokens | Out Tokens | Cache Read | Wall (s) |",
+    "| Run | Levels | Per-Lvl Actions | Total Actions | Steps | In Tokens | Out Tokens | Cache Read | Wall (s) |",
   );
-  console.log("|---|---:|---:|---:|---:|---:|---:|---:|");
+  console.log("|---|---:|---|---:|---:|---:|---:|---:|---:|");
   for (const r of rows) {
     console.log(
-      `| ${r.label} | ${r.levelsCompleted}/${r.winLevels} | ${r.totalActions} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.cacheRead} | ${r.wallSec.toFixed(1)} |`,
+      `| ${r.label} | ${r.levelsCompleted}/${r.winLevels} | [${r.levelClearActions.join(", ")}] | ${r.totalActions} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.cacheRead} | ${r.wallSec.toFixed(1)} |`,
     );
   }
 
