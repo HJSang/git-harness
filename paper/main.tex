@@ -186,7 +186,8 @@ Actual cache hits still depend on provider-side TTL and eviction, which lie outs
 \paragraph{Minimal four-tool runtime and optional stateful Python REPL (Layer 2).}
 Layer~2 exposes four core tools (\texttt{read}, \texttt{write}, \texttt{edit}, \texttt{bash}) with wave-parallel execution.
 Contiguous read-only or parallel-safe calls run concurrently with deterministic output ordering, while mutating calls serialize the wave.
-Adopting the persistent Python REPL idea from Prime Agent~\citep{karten2026primeagent}, an optional \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns and restarts automatically on timeout or crash.
+Adopting the persistent Python REPL idea from Prime Agent~\citep{karten2026primeagent}, an optional \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns, restarts automatically on timeout or crash, and resets atomically via a \texttt{SessionStore.onRewind} hook whenever a session rewinds.
+An optional bidirectional host-RPC bridge inside \texttt{python\_repl} exposes a pre-imported \texttt{harness} module (\texttt{log}, \texttt{read\_file}, \texttt{view\_image}, \texttt{diff}, \texttt{recall}, \texttt{subagent}, and \texttt{parallel}) backed directly by Git objects and bounded by host-enforced recursion limits, enabling single-REPL RLM workflows without exposing API keys or mutable \texttt{.git} access to Python.
 Two lightweight guards protect long runs: a per-step streaming watchdog aborts hung model responses, and a pre-exit Git diff hook catches stray temporary files.
 The \texttt{read} tool handles line ranges, multimodal images, historical commit files, skill documents, and offloaded blobs.
 Any tool output over a threshold ($8\,\mathrm{KiB}$ default for \texttt{bash}) is written to Git's object store and replaced in the prompt with a head-and-tail preview plus a blob pointer.
@@ -212,7 +213,7 @@ In return, it never rewrites the parent prompt prefix, serializes merges without
 \subsection{Exact retrieval of compacted history and gated memory/skills}
 \label{sec:knowledge}
 Persistent project memory and versioned skills reside on dedicated orphan Git branches.
-Every proposed update passes deterministic pre-commit gates that reject leaked API keys, private keys, malformed frontmatter, or oversized files.
+Every proposed update passes deterministic pre-commit gates that reject leaked API keys, private keys, malformed frontmatter, or oversized files; an optional Git-native \texttt{CollaborationStore} further gates promotions behind structured review verdicts and resolved inline threads (\code{refs/harness/reviews/*} and Git notes) before writing to \code{refs/harness/memory}.
 Each accepted commit records a second-parent link back to its originating session commit, which directly addresses cross-session memory contamination~\citep{karten2026primeagent}.
 Exact retrieval of compacted history (\emph{cold recall}) uses a disposable SQLite FTS5 index over all harness branches.
 This index can be wiped and deterministically rebuilt from Git objects at any time.
@@ -587,6 +588,7 @@ First, all Terminal-Bench v2.1 runs use a single seed ($k = 1$) and $n = 15$ cro
 Second, RQ1 used one OpenAI-compatible endpoint, Anthropic dollar figures rely on effective unit rates inferred from Claude Code's usage ledger (not a published rate card), and live KV-cache hits still depend on provider-side TTLs and eviction outside the harness.
 Third, boundary-only subagent merges intentionally give up mid-flight peer steering (unlike queue-based systems such as Prime Agent~\citep{karten2026primeagent}), and Layer~4's memory promotion gates are covered by unit tests, not an adversarial memory-poisoning benchmark.
 Addressing these bounds requires multi-seed evaluation of the frozen runtime on held-out benchmarks.
+Appendix~\ref{app:rlm-continual} reports exploratory single-seed case studies extending the same Git substrate to gated continual learning and a single-REPL multimodal RLM mode compared head-to-head against Prime Agent, with runnable reproduction scripts in \texttt{examples/}.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
@@ -630,6 +632,68 @@ Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FT
   \item \textbf{Case Study B: Provider API vs.\ first-party safeguards (\code{feal-linear-cryptanalysis}, $n=1$ task).} On Opus 5.5 and Fable 5.2, first-party Claude Code solved the task in $4\text{--}5$ steps. In contrast, $6/6$ third-party API runs (git-harness, Pi, Prime Agent) ended at Step~2 under Anthropic's Cyber Safeguards refusal right after reading \texttt{feal.c}. Recording explicit refusal stop reasons prevents policy blocks from masquerading as silent completions.
   \item \textbf{Case Study C: Async shell handling (Opus 5.5 on \code{regex-chess}).} All four harnesses achieved \texttt{reward=1}, yet wall time spanned $6.8\times$ ($526\,\mathrm{s}$ to $3{,}600\,\mathrm{s}$). git-harness finished fastest ($526\,\mathrm{s}$), and Claude Code ($872\,\mathrm{s}$) explicitly cleaned up background fuzzers via \texttt{pkill}. Pi ($1{,}994\,\mathrm{s}$) spent $93\%$ of its time stalled inside blocking synchronous shell calls. Prime Agent passed \texttt{check.py} in $451\,\mathrm{s}$ but then deadlocked for $3{,}148\,\mathrm{s}$ on six un-killed async shell handles until timeout.
 \end{itemize}
+
+\section{Exploratory Case Studies: Gated Continual Learning \& Git-Native RLM}
+\label{app:rlm-continual}
+
+To test whether git-harness's Git-native substrate generalizes beyond single-episode CLI coding without adding new storage engines, we ran two exploratory single-seed case studies comparing git-harness against Prime Agent~\citep{karten2026primeagent} (v0.10.6, invoked with \texttt{-ns -np -nc --no-session} so personal skills do not bias prompt size).
+All runners and reproduction scripts live under \texttt{examples/}.
+Because both studies are single-seed pilots over narrow environments, we report them as architectural validation rather than full-suite benchmarks.
+
+\paragraph{B.1 Reset-Free Hidden-Rule Puzzle (Alchemy Lockbox).}
+We constructed a 6-room reset-free CLI puzzle composing coupled switches, alchemy recipes, weight limits, and glyph ciphers, plus an intentional admin cheat command (\texttt{rcon\_unlock}) to test anti-poisoning review gates.
+In a 3-arm continual-learning split (discovering rules on Rooms~1--4, auditing the distilled playbook via \texttt{CollaborationStore}, and transferring to held-out Rooms~5--6), both Claude Opus~5.5 and Kimi~K3.1 ignored passive \texttt{skill://} catalog entries ($0/3$ runs), whereas actively pinning the \texttt{APPROVED} playbook via \texttt{refs/harness/memory} reduced LLM steps by $40\%\text{--}66\%$, input tokens by $41\%\text{--}69\%$, and wall time by $19\%\text{--}30\%$.
+Head-to-head on all six rooms (Table~\ref{tab:app-alchemy}), both harnesses cleared $6/6$ rooms without cheating; git-harness used $4.4\times\text{--}8.2\times$ fewer input tokens because Prime Agent's Turn-0 base prompt alone consumes $31.5\mathrm{K}$ tokens on Kimi~K3.1 and $49.8\mathrm{K}$ tokens on Opus~5.5 (vs.\ $<1.5\mathrm{K}$ in git-harness).
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Alchemy Lockbox (Rooms~1--6) head-to-head} (single seed, identical CLI and verifier).}
+\label{tab:app-alchemy}
+\small
+\begin{tabular}{@{}llrrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Harness} & \textbf{Rooms} & \textbf{Actions} & \textbf{Mistakes} & \textbf{Steps} & \textbf{In Tokens} & \textbf{Wall (s)} \\
+\midrule
+Kimi K3.1 & \texttt{prime-agent} & $6/6$ & $67$ & $28$ & $23$ & $822{,}235$ & $75.0$ \\
+Kimi K3.1 & \textbf{\texttt{git-harness}} & $6/6$ & $\mathbf{58}$ & $\mathbf{10}$ & $30$ & $\mathbf{185{,}465}$ & $78.3$ \\
+Opus 5.5 & \texttt{prime-agent} & $6/6$ & $\mathbf{50}$ & $\mathbf{8}$ & $27$ & $1{,}429{,}204$ & $\mathbf{74.3}$ \\
+Opus 5.5 & \textbf{\texttt{git-harness}} & $6/6$ & $62$ & $16$ & $29$ & $\mathbf{173{,}347}$ & $136.8$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{B.2 Official ARC-AGI-3 Visual Puzzle (\code{vc33-5430563c}) and Single-REPL RLM Ablation.}
+We wrapped the official public ARC-AGI-3 game \code{vc33-5430563c} (Levels~1--4 human baseline $[7, 18, 44, 61] = 130$ actions) behind a cheat-proof localhost server running outside the workspace, exposing only \texttt{arc\_play.py}, \texttt{frame.json} ($64\times 64$ grid), and annotated \texttt{frame.png} ($512\times 512$).
+Table~\ref{tab:app-arc3} compares default 5-tool git-harness, Prime Agent, and git-harness's single-REPL RLM mode (\texttt{git-harness-repl}) with and without multimodal \texttt{harness.view\_image(path, sha=None)}.
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{ARC-AGI-3 \code{vc33-5430563c} (Levels~1--4, baseline $[7, 18, 44, 61]$)} head-to-head and single-REPL RLM ablation (single seed; $180$-action / $8\,\mathrm{min}$ cap).}
+\label{tab:app-arc3}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llclrrrrr@{}}
+\toprule
+\textbf{Model} & \textbf{Harness} & \textbf{Levels} & \textbf{Per-Lvl Actions} & \textbf{4-Lvl RHAE} & \textbf{Actions} & \textbf{Steps} & \textbf{In Tokens} & \textbf{Wall (s)} \\
+\midrule
+Kimi K3.1 & \texttt{git-harness} (5-tool) & $1/4$ & $[15]$ & $11.7\%$ & $65$ & $40$ & $1.06\mathrm{M}$ & $107.6$ \\
+Kimi K3.1 & \texttt{git-harness-repl} & $\mathbf{3/4}$ & $[16, 12, 69]$ & $51.9\%$ & $139$ & $61$ & $\mathbf{2.48\mathrm{M}}$ & $282.2$ \\
+Kimi K3.1 & \texttt{prime-agent} & $\mathbf{3/4}$ & $[7, 33, 46]$ & $\mathbf{62.5\%}$ & $136$ & $61$ & $3.86\mathrm{M}$ & $251.4$ \\
+\midrule
+Opus 5.5 & \texttt{git-harness} (5-tool) & $3/4$ & $[10, 9, 49]$ & $64.9\%$ & $107$ & $53$ & $1.40\mathrm{M}$ & $502.5$ \\
+Opus 5.5 & \texttt{git-harness-repl} (text-only) & $3/4$ & $[11, 10, 32]$ & $65.9\%$ & $82$ & $32$ & $\mathbf{0.91\mathrm{M}}$ & --- \\
+Opus 5.5 & \textbf{\texttt{git-harness-repl} (+ \texttt{view\_image})} & $\mathbf{4/4}$ & $[15, 7, 31, 30]$ & $86.7\%$ & $83$ & $44$ & $1.57\mathrm{M}$ & $453.8$ \\
+Opus 5.5 & \texttt{prime-agent} & $\mathbf{4/4}$ & $[6, 7, 32, 27]$ & $\mathbf{100.0\%}$ & $\mathbf{72}$ & $\mathbf{19}$ & $1.21\mathrm{M}$ & $\mathbf{112.3}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Three practical findings emerge from these pilots:
+\begin{enumerate}[leftmargin=*,nosep]
+  \item \textbf{Single-REPL execution + multimodal vision drives visual-puzzle gains:} Restricting git-harness to \texttt{python\_repl} lifted Kimi~K3.1 from $1/4$ to $3/4$ levels ($+40.2\,\mathrm{pp}$ RHAE, $35.7\%$ fewer input tokens than Prime Agent), and adding \texttt{harness.view\_image} lifted Opus~5.5 from $3/4$ ($65.9\%$ RHAE) to $4/4$ ($86.7\%$ RHAE, matching Prime Agent's $66\text{ vs.\ }68$ actions across Levels~2--4), though Prime Agent still finishes in fewer turns ($19$ vs.\ $44$) by batching more exploration per REPL step.
+  \item \textbf{Host-enforced hooks beat passive prompts:} Frontier models repeatedly skipped both passive \texttt{skill://} catalogs ($0/3$) and text nudges asking them to call \texttt{harness.parallel()} ($0/2$), whereas host-side execution (pinned \texttt{refs/harness/memory} and host-triggered parallel Git-history analysts in \texttt{RuntimeHook.postTool}) fired reliably.
+  \item \textbf{Long-horizon cold scaling:} With a $150$-step budget on \code{vc33-5430563c}, Opus~5.5 in git-harness cleared $6/7$ levels cold ($[8, 10, 36, 42, 136, 31] = 263$ actions vs.\ $295$ baseline; $97.3\%$ RHAE on Levels~1--6, $83.4\%$ full-game Best@1), and cleared Levels~1--2 of keyboard-only \code{ls20-9607627b} in $[13, 45] = 58$ actions vs.\ $145$ baseline ($100\%$ RHAE).
+\end{enumerate}
 
 \section{LLM Usage Disclosure}
 Large language models assisted with implementation, benchmark automation, and manuscript formatting. All experimental protocols, statistical analyses, architectural claims, and empirical measurements were executed and verified directly against real test suites and Terminal-Bench v2.1 runs.
