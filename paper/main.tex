@@ -557,8 +557,8 @@ Portable single-file trace & \textbf{\texttt{git bundle}} & Log dir & Dir & Log 
 \paragraph{Git-based agent state and memory.}
 Git Context Controller (GCC)~\citep{wu2025gcc} models agent memory using Git metaphors (\texttt{COMMIT}, \texttt{BRANCH}, \texttt{MERGE}) inside a custom \texttt{.GCC/} markdown directory.
 EvoGit~\citep{evogit2025} coordinates decentralized code evolution through a Git phylogenetic graph.
-git-harness drops the metaphor and runs directly on Git's object database, private shadow indices, linked worktrees, and notes.
-This unifies sessions, workspace snapshots, blob offloading, subagents, memory, and skills without touching user branches.
+Concurrently, \citet{yang2026githarness} propose a pluggable Git-style working-memory layer (also named GitHarness) that uses an RL-trained Git Agent to track perpetual user requirement shifts and branch from semantically compatible historical states on MTAgentBench.
+Whereas their focus is RL-guided requirement tracking and selective state restoration across evolving user objectives, git-harness executes directly on Git's native object database, private shadow indices, linked worktrees, and notes with no policy training---unifying sessions, workspace snapshots, blob offloading, subagents, memory, and skills without touching user branches.
 
 \paragraph{Context compression and KV-cache economics.}
 ACE~\citep{zhang2026ace} evolves itemized context playbooks to prevent context collapse, while Lindenbauer et al.~\citep{lindenbauer2025complexity} show that observation masking matches LLM summarization at lower cost.
