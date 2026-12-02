@@ -497,6 +497,26 @@ Pi stalled inside blocking synchronous shell calls ($1{,}847\,\mathrm{s}$ on \co
 Prime Agent deadlocked for $3{,}148\,\mathrm{s}$ on leaked async shell handles \emph{after} already passing the task's tests (Appendix~\ref{app:traces}, Case Study C).
 git-harness exported valid bundles on all $60/60$ runs at $0.35\%$ mean Git overhead ($0.12\%$ excluding one nested \texttt{git clone} cache outlier).
 
+\paragraph{Multi-seed validation ($k = 4$, $120$ paired Opus 5.5 trials).}
+To test whether single-seed parity holds under multi-seed variance, we ran $k = 4$ independent attempts per task on the exact $15$-task hard slice ($60$ trials per harness, $120$ total) for git-harness (\texttt{--no-subagents --python-repl}) and Pi on Claude Opus~5.5 (Table~\ref{tab:multiseed}).
+Both harnesses achieved identical Pass@1 ($50/60 = 83.3\%$; $10{,}000$-resample task-level cluster-bootstrap $95\%$ CI $[66.7\%, 96.7\%]$ for git-harness vs.\ $[65.0\%, 100.0\%]$ for Pi; paired $\Delta = 0.0\,\mathrm{pp}$, $95\%$ CI $[-6.7, +6.7]\,\mathrm{pp}$, exact paired sign-flip permutation $p = 1.000$) and identical Pass@4 ($14/15 = 93.3\%$), with $11/15$ tasks passing $4/4$ on both harnesses and $60/60$ ($100\%$) valid Git bundle exports on git-harness (including its single timeout trial).
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Multi-seed validation ($k = 4$, $15$ hard Terminal-Bench v2.1 tasks, Claude Opus 5.5).} Cluster-bootstrap $95\%$ CIs resample the $15$ tasks ($10{,}000$ draws). Paired $\Delta\text{Pass@1} = 0.0\,\mathrm{pp}$ ($[-6.7, +6.7]\,\mathrm{pp}$, exact permutation $p = 1.000$).}
+\label{tab:multiseed}
+\small
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Harness} & \textbf{Pass@1} & \textbf{95\% Cluster CI} & \textbf{Pass@4} & \textbf{Pass$^4$} & \textbf{Timeouts} & \textbf{Bundles} & \textbf{Med.\ / Mean Dur.} \\
+\midrule
+\textbf{\texttt{git-harness}} & $50/60$ ($83.3\%$) & $[66.7\%, 96.7\%]$ & $14/15$ ($93.3\%$) & $11/15$ ($73.3\%$) & $1$ & $\mathbf{60/60}$ & $171.7\,\mathrm{s}$ / $429.6\,\mathrm{s}$ \\
+\texttt{pi} & $50/60$ ($83.3\%$) & $[65.0\%, 100.0\%]$ & $14/15$ ($93.3\%$) & $12/15$ ($80.0\%$) & $0$ & --- & $149.8\,\mathrm{s}$ / $393.6\,\mathrm{s}$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
 \subsection{RQ4: Wire-protocol debugging lessons and unpacked DAG forensics}
 \label{sec:rq4}
 
@@ -580,7 +600,7 @@ Our trajectories also point to three practical lessons: eager Turn-0 subagent de
 \paragraph{Limitations.}
 \label{sec:limitations}
 Several boundaries scope these findings.
-First, all Terminal-Bench v2.1 runs use a single seed ($k = 1$) and $n = 15$ cross-model slices, so small accuracy differences ($p = 0.549$ on the 89-task sweep) are underpowered. Both the $79/89$ sweep (up from $72/89$ with full subagents) and the Anthropic git-harness cells also reflect a second runtime pass on the same benchmark, not an untouched held-out suite.
+First, the full $89$-task sweep and broader four-model matrix use a single seed ($k = 1$), so small accuracy differences ($p = 0.549$ on the 89-task sweep) remain underpowered; while our $k = 4$ paired Opus~5.5 validation ($120$ trials, Table~\ref{tab:multiseed}) and $k = 4$ case studies (Appendix~\ref{app:rlm-continual}) confirm parity with $95\%$ CIs, the remaining models and the $89$-task sweep still await multi-seed replication. Both the $79/89$ sweep (up from $72/89$ with full subagents) and the Anthropic git-harness cells in Table~\ref{tab:matrix} also reflect a second runtime pass on the same benchmark, not an untouched held-out suite.
 Second, RQ1 used one OpenAI-compatible endpoint, Anthropic dollar figures rely on effective unit rates inferred from Claude Code's usage ledger (not a published rate card), and live KV-cache hits still depend on provider-side TTLs and eviction outside the harness.
 Third, boundary-only subagent merges intentionally give up mid-flight peer steering (unlike queue-based systems such as Prime Agent~\citep{karten2026primeagent}), and Layer~4's memory promotion gates are covered by unit tests, not an adversarial memory-poisoning benchmark.
 Addressing these bounds requires multi-seed evaluation of the frozen runtime on held-out benchmarks.
