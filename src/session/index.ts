@@ -26,3 +26,17 @@ export {
   sessionRef,
 } from "./session-store.ts";
 export { createHistoryTool } from "./history-tool.ts";
+export {
+  DEFAULT_SECRET_PATTERNS,
+  IMPORTED_REF_PREFIX,
+  exportHandoffBundle,
+  importHandoffBundle,
+  isSensitivePath,
+  scrubText,
+  type ExportHandoffOptions,
+  type ExportHandoffResult,
+  type ImportHandoffOptions,
+  type ImportHandoffResult,
+  type ScrubResult,
+  type SecretPattern,
+} from "./session-share.ts";

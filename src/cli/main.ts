@@ -40,6 +40,8 @@ import {
   SESSION_REF_PREFIX,
   SessionStore,
   createHistoryTool,
+  exportHandoffBundle,
+  importHandoffBundle,
   sessionRef,
   type SessionCommitRecord,
 } from "../session/index.ts";
@@ -341,6 +343,47 @@ export async function runCli(argv: string[]): Promise<void> {
       preserveAbandonedAs: `refs/harness/abandoned/${currentSessionId}-${Date.now()}`,
     });
     console.log(`Rewound ${currentSessionId} + workspace to ${rec.sha.slice(0, 8)} (${rec.title})`);
+    return;
+  }
+
+  if (subcmd === "share") {
+    const outPath = positional[1] ?? bundleOutPath ?? "handoff.bundle";
+    const compactOnly = argv.includes("--compact-only");
+    const authorIdx = argv.indexOf("--author");
+    const author = authorIdx !== -1 && argv[authorIdx + 1] ? argv[authorIdx + 1]! : undefined;
+    const res = exportHandoffBundle({
+      store: gitStore,
+      sessions,
+      sourceRef: activeRef,
+      outPath,
+      compactOnly,
+      author,
+    });
+    console.log(
+      `Exported scrubbed handoff bundle -> ${res.bundlePath} (${res.commitsExported} commit(s), ${res.redactions} redaction(s)${res.redactedKinds.length ? ` [${res.redactedKinds.join(", ")}]` : ""}, ${res.filesExcluded.length} sensitive file(s) excluded)`,
+    );
+    return;
+  }
+
+  if (subcmd === "import") {
+    const bundlePath = positional[1];
+    if (!bundlePath) throw new Error("Usage: git-harness import <file.bundle> [--as <session>] [--materialize]");
+    const asIdx = argv.indexOf("--as");
+    const asSession =
+      asIdx !== -1 && argv[asIdx + 1]
+        ? argv[asIdx + 1]!
+        : `imported-${path.basename(bundlePath, path.extname(bundlePath))}`;
+    const materializeWorkspace = argv.includes("--materialize");
+    const res = importHandoffBundle({
+      store: gitStore,
+      sessions,
+      bundlePath,
+      asSession,
+      materializeWorkspace,
+    });
+    console.log(
+      `Imported ${res.commitsImported} commit(s) into ${res.importedRef} -> session '${asSession}' @ ${res.sessionHeadSha.slice(0, 8)} (materialized=${res.materialized})`,
+    );
     return;
   }
 

@@ -10,6 +10,7 @@ import {
   SESSION_REF_PREFIX,
   SessionStore,
 } from "../session/session-store.ts";
+import { IMPORTED_REF_PREFIX } from "../session/session-share.ts";
 import { MemoryStore } from "./memory-store.ts";
 import type { RecallHit, RecallIndexStats, RecallQuery, RecallSourceKind } from "./types.ts";
 
@@ -67,6 +68,7 @@ export class RecallIndex {
       ...this.store.listRefs(AGENT_REF_PREFIX),
       ...this.store.listRefs(ARCHIVE_REF_PREFIX),
       ...this.store.listRefs(ABANDONED_REF_PREFIX),
+      ...this.store.listRefs(IMPORTED_REF_PREFIX),
     ];
   }
 
