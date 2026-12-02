@@ -269,9 +269,9 @@ Finally, capping inline multimodal images at $4$ per compaction window prevents 
 Our evaluation addresses four research questions:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{RQ1 (Overhead and prefix reuse):} Does native Git plumbing scale to large repositories at low overhead while preserving append-only prompt prefixes on long-horizon tasks?
-  \item \textbf{RQ2 (Single-seed component ablation):} How do blob offloading, stuck-loop guardrails, and always-on subagent delegation affect latency, cost, and timeouts?
-  \item \textbf{RQ3 (Cross-harness comparison):} How do five harness architectures (git-harness, Pi, Prime Agent, Claude Code, Codex) differ in accuracy, Anthropic prompt-cache economics, tool usage, and failure modes across four frontier models?
-  \item \textbf{RQ4 (Debugging lessons and unpacked DAGs):} What failure modes did Git bundle forensics uncover during development, and what do unpacked commit graphs look like in practice?
+  \item \textbf{RQ2 (Component ablation):} How do blob offloading, stuck-loop guardrails, and always-on subagent delegation affect latency, cost, and timeouts?
+  \item \textbf{RQ3 (Cross-harness comparison and multi-seed parity):} How do five harness architectures (git-harness, Pi, Prime Agent, Claude Code, Codex) differ in accuracy, Anthropic prompt-cache economics, tool usage, and failure modes across four frontier models, and does parity hold under multi-seed ($k = 4$) variance?
+  \item \textbf{RQ4 (Forensic diagnosability):} How do portable Git bundle forensics expose silent wire-protocol failures and enable exact post-mortem reconstruction of multi-agent and compaction DAGs?
 \end{itemize}
 
 Following recent evaluation standards~\citep{kapoor2026hal,zhu2025abc}, we report paired non-parametric tests (exact McNemar and Wilcoxon signed-rank), bootstrap confidence intervals, and raw-log-verified API costs.
@@ -378,7 +378,7 @@ It lowers mean API spend by $15.8\%$ ($\$0.238$ vs.\ $\$0.282$; total $\$21.16$ 
 Live KV-cache hit rates are statistically indistinguishable from Pi ($88.72\%$ vs.\ $87.39\%$ median, Wilcoxon $p = 0.525$; $94.08\%$ vs.\ $93.71\%$ weighted), consistent with treating append-only prefixes as a structural property of the harness, not a measured hit-rate advantage over Pi on this endpoint.
 Git checkpointing adds only $0.55\%$ median wall time, and all $89/89$ trials export valid bundles ($42.5\,\mathrm{KB}$ median) even across timeouts.
 
-\subsection{RQ2: Single-seed component ablation (15 feature-active tasks)}
+\subsection{RQ2: Component ablation (15 feature-active tasks)}
 \label{sec:rq2}
 To see how individual mechanisms behave on long tasks, we selected the 15 most feature-active tasks under $950\,\mathrm{s}$ from the initial full-harness 89-task sweep ($72/89$).
 We then toggled off one mechanism at a time ($k=1$): blob offloading, stuck-loop guardrails, and always-on subagent delegation.
@@ -529,7 +529,7 @@ Both harnesses achieved identical Pass@1 ($50/60 = 83.3\%$; $10{,}000$-resample 
 \end{tabular}}
 \end{table}
 
-\subsection{RQ4: Wire-protocol debugging lessons and unpacked DAG forensics}
+\subsection{RQ4: Forensic diagnosability and unpacked DAGs}
 \label{sec:rq4}
 
 \paragraph{Before-after debugging deltas (Figure~\ref{fig:matrix-ab}b).}
