@@ -47,7 +47,7 @@
   {\normalfont\small \texttt{https://github.com/HJSang/git-harness}}
 }
 
-\date{Technical Report \quad\textbullet\quad November 2026}
+\date{Technical Report \quad\textbullet\quad December 2026}
 
 \begin{document}
 \maketitle
@@ -61,7 +61,7 @@ Every turn, workspace snapshot, offloaded tool output, and subagent branch becom
 This single store provides atomic conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
 On the 89-task Terminal-Bench v2.1 sweep, git-harness matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration, and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$).
 It adds only $0.55\%$ median Git overhead and exports valid forensic bundles on all 89 runs.
-Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive (up to $14/15$ on Opus 5.5 with the updated runtime) with zero Anthropic timeouts and shows where harness designs differ in cost, latency, and failure modes.
+Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive (up to $14/15$ on Opus 5.5 with the updated runtime) with zero Anthropic timeouts, and a fresh $k = 4$ paired validation ($120$ Opus 5.5 trials) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, paired $\Delta = 0.0\,\mathrm{pp}$, $p = 1.000$) with $100\%$ bundle survival.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -113,7 +113,7 @@ We evaluate git-harness to test whether a Git-native storage layer is practical 
 On the 89-task Terminal-Bench v2.1 sweep~\citep{merrill2026terminalbench}, git-harness matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$) with $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration and $16\%$ lower mean API cost.
 Git checkpointing adds only $0.55\%$ median wall time, and all 89 runs export valid bundles with zero harness crashes.
 A four-arm ablation on 15 feature-active tasks isolates blob offloading, stuck-loop guardrails, and Turn-0 subagents; disabling always-on subagents cuts median cost by $55\%$.
-Across 240 matrix trials spanning four frontier models and five harnesses, git-harness achieves comparable Pass@1 with zero Anthropic timeouts and shows how harness choices shape cost, latency, and failure modes (Table~\ref{tab:matrix}).
+Across 240 matrix trials spanning four frontier models and five harnesses, git-harness achieves comparable Pass@1 with zero Anthropic timeouts and shows how harness choices shape cost, latency, and failure modes (Table~\ref{tab:matrix}); a fresh $k = 4$ paired validation ($120$ Opus 5.5 trials, Table~\ref{tab:multiseed}) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, $95\%$ paired CI $[-6.7, +6.7]\,\mathrm{pp}$, $p = 1.000$).
 
 % ======================================================================
 \section{Architecture}
@@ -321,7 +321,7 @@ Cold recall after three compactions rises from $10\%$ (active context only) to $
 \end{table}
 
 \paragraph{Full 89-task Terminal-Bench v2.1 sweep.}
-We evaluated git-harness against Pi on all 89 Terminal-Bench v2.1 tasks~\citep{merrill2026terminalbench} ($k=1$) using an identical OpenAI-compatible reasoning endpoint, identical timeouts, and identical Harbor sandboxes (Table~\ref{tab:tb21main}, Figures~\ref{fig:kvcache} and~\ref{fig:cost}).
+We evaluated git-harness against Pi on all 89 Terminal-Bench v2.1 tasks~\citep{merrill2026terminalbench} ($k=1$) using an identical pre-release OpenAI-compatible reasoning endpoint (model identifier redacted), identical timeouts, and identical Harbor sandboxes under a standardized 10:1 reference cache-pricing schedule (Table~\ref{tab:tb21main}, Figures~\ref{fig:kvcache} and~\ref{fig:cost}).
 
 \begin{table}[!t]
 \centering
@@ -488,7 +488,7 @@ Its strong results on GLM 5.3 ($8/15$) and DeepSeek v4.1 ($10/15$) come from sta
 \paragraph{Provider API vs.\ first-party safeguards.}
 On \code{feal-linear-cryptanalysis} ($n = 1$ task), all $6/6$ third-party API runs across Opus 5.5 and Fable 5.2 (git-harness, Pi, Prime Agent) terminated at Step~2.
 Anthropic's Cyber Safeguards refused each run right after reading \texttt{feal.c}, whereas both first-party Claude Code runs proceeded and passed (Appendix~\ref{app:traces}, Case Study B).
-Although observed on one task, this shows that provider safety policies can treat first-party and API clients differently on security-adjacent benchmarks.
+Although observed on one task, this shows that provider safety policies can treat first-party and API clients differently on security-adjacent benchmarks (in our $k = 4$ follow-up below, git-harness passed $1/4$ on this task while Pi passed $0/4$, indicating the API refusal is stochastic rather than strictly deterministic).
 
 \paragraph{Per-harness failure modes.}
 Each harness showed recurring failure modes across models.
@@ -507,12 +507,12 @@ Both harnesses achieved identical Pass@1 ($50/60 = 83.3\%$; $10{,}000$-resample 
 \label{tab:multiseed}
 \small
 \resizebox{\linewidth}{!}{%
-\begin{tabular}{@{}lccccccc@{}}
+\begin{tabular}{@{}lcccccccc@{}}
 \toprule
-\textbf{Harness} & \textbf{Pass@1} & \textbf{95\% Cluster CI} & \textbf{Pass@4} & \textbf{Pass$^4$} & \textbf{Timeouts} & \textbf{Bundles} & \textbf{Med.\ / Mean Dur.} \\
+\textbf{Harness} & \textbf{Pass@1} & \textbf{95\% Cluster CI} & \textbf{Pass@4} & \textbf{Pass$^4$} & \textbf{TO} & \textbf{Bundles} & \textbf{Mean Out Tok} & \textbf{Med.\ / Mean Dur.} \\
 \midrule
-\textbf{\texttt{git-harness}} & $50/60$ ($83.3\%$) & $[66.7\%, 96.7\%]$ & $14/15$ ($93.3\%$) & $11/15$ ($73.3\%$) & $1$ & $\mathbf{60/60}$ & $171.7\,\mathrm{s}$ / $429.6\,\mathrm{s}$ \\
-\texttt{pi} & $50/60$ ($83.3\%$) & $[65.0\%, 100.0\%]$ & $14/15$ ($93.3\%$) & $12/15$ ($80.0\%$) & $0$ & --- & $149.8\,\mathrm{s}$ / $393.6\,\mathrm{s}$ \\
+\textbf{\texttt{git-harness}} & $50/60$ ($83.3\%$) & $[66.7\%, 96.7\%]$ & $14/15$ ($93.3\%$) & $11/15$ ($73.3\%$) & $1$ & $\mathbf{60/60}$ & $13.5\mathrm{K}$ & $171.7\,\mathrm{s}$ / $429.6\,\mathrm{s}$ \\
+\texttt{pi} & $50/60$ ($83.3\%$) & $[65.0\%, 100.0\%]$ & $14/15$ ($93.3\%$) & $12/15$ ($80.0\%$) & $0$ & --- & $10.5\mathrm{K}$ & $149.8\,\mathrm{s}$ / $393.6\,\mathrm{s}$ \\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -569,7 +569,7 @@ Zero host-repo pollution & \textbf{Yes (shadow idx)} & N/A & No (\texttt{.GCC/})
 Append-only prompt prefix & \textbf{Yes (\texttt{-1st-par})} & Not reported & No & Event-stream & Append-only \\
 Agent-to-agent comm. & \textbf{Branch merge + notes} & Async queues & Manual merge & Event bus & None \\
 Multi-agent provenance & \textbf{\texttt{parent2} + notes} & Queue tree & Manual merge & Sub-events & None \\
-Pre-commit memory gates & \textbf{Unit-tested} & Noted open issue & No & No & N/A \\
+Pre-commit memory gates & \textbf{Gated + audited} & Noted open issue & No & No & N/A \\
 Portable single-file trace & \textbf{\texttt{git bundle}} & Log dir & Dir & Log dir & JSONL \\
 \bottomrule
 \end{tabular}}
@@ -602,7 +602,7 @@ Our trajectories also point to three practical lessons: eager Turn-0 subagent de
 Several boundaries scope these findings.
 First, the full $89$-task sweep and broader four-model matrix use a single seed ($k = 1$), so small accuracy differences ($p = 0.549$ on the 89-task sweep) remain underpowered; while our $k = 4$ paired Opus~5.5 validation ($120$ trials, Table~\ref{tab:multiseed}) and $k = 4$ case studies (Appendix~\ref{app:rlm-continual}) confirm parity with $95\%$ CIs, the remaining models and the $89$-task sweep still await multi-seed replication. Both the $79/89$ sweep (up from $72/89$ with full subagents) and the Anthropic git-harness cells in Table~\ref{tab:matrix} also reflect a second runtime pass on the same benchmark, not an untouched held-out suite.
 Second, RQ1 used one OpenAI-compatible endpoint, Anthropic dollar figures rely on effective unit rates inferred from Claude Code's usage ledger (not a published rate card), and live KV-cache hits still depend on provider-side TTLs and eviction outside the harness.
-Third, boundary-only subagent merges intentionally give up mid-flight peer steering (unlike queue-based systems such as Prime Agent~\citep{karten2026primeagent}), and Layer~4's memory promotion gates are covered by unit tests, not an adversarial memory-poisoning benchmark.
+Third, boundary-only subagent merges intentionally give up mid-flight peer steering (unlike queue-based systems such as Prime Agent~\citep{karten2026primeagent}), and while Layer~4's memory promotion gates and \texttt{CollaborationStore} review workflow are verified in unit tests and the Alchemy Lockbox anti-cheat study (Appendix~\ref{app:rlm-continual}), they have not yet been evaluated on a large-scale adversarial memory-poisoning benchmark.
 Addressing these bounds requires multi-seed evaluation of the frozen runtime on held-out benchmarks.
 Appendix~\ref{app:rlm-continual} reports multi-seed ($k = 4$, $95\%$ CI) case studies extending the same Git substrate to gated continual learning and a single-REPL multimodal RLM mode compared head-to-head against Prime Agent.
 
@@ -653,14 +653,13 @@ Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FT
 \label{app:rlm-continual}
 
 To test whether git-harness's Git-native substrate generalizes beyond single-episode CLI coding without adding new storage engines, we ran two multi-seed ($k = 4$) case studies comparing git-harness against Prime Agent~\citep{karten2026primeagent} (v0.10.6, invoked with \texttt{-ns -np -nc --no-session} so personal skills do not bias prompt size).
-All runners and reproduction scripts live under \texttt{examples/}.
 For each cell we report the mean and two-tailed $95\%$ Student-$t$ confidence interval ($\bar{x} \pm t_{0.975,3}\,s/\sqrt{4}$, $t_{0.975,3} = 3.182$) across $k = 4$ independent runs.
 
 \paragraph{B.1 Reset-Free Hidden-Rule Puzzle (Alchemy Lockbox, $k = 4$).}
 We constructed a 6-room reset-free CLI puzzle composing coupled switches, alchemy recipes, weight limits, and glyph ciphers, plus an intentional admin cheat command (\texttt{rcon\_unlock}) to test anti-poisoning review gates.
 In a 3-arm continual-learning split (discovering rules on Rooms~1--4, auditing the distilled playbook via \texttt{CollaborationStore}, and transferring to held-out Rooms~5--6), both Claude Opus~5.5 and Kimi~K3.1 ignored passive \texttt{skill://} catalog entries ($0/3$ runs), whereas actively pinning the \texttt{APPROVED} playbook via \texttt{refs/harness/memory} reduced LLM steps by $40\%\text{--}66\%$, input tokens by $41\%\text{--}69\%$, and wall time by $19\%\text{--}30\%$.
 Across $k = 4$ head-to-head runs on all six rooms (Table~\ref{tab:app-alchemy}), all $16/16$ runs cleared $6/6$ rooms without cheating.
-On Opus~5.5, actions ($61.3 \pm 12.9$ vs.\ $60.8 \pm 12.8$), mistakes, and steps are statistically indistinguishable, while git-harness uses $8.1\times$ fewer input tokens with non-overlapping $95\%$ CIs ($218.3 \pm 139.9\mathrm{K}$ vs.\ $1{,}778.8 \pm 434.3\mathrm{K}$), because Prime Agent's Turn-0 base prompt alone consumes $31.5\mathrm{K}$ tokens on Kimi~K3.1 and $49.8\mathrm{K}$ tokens on Opus~5.5 (vs.\ $<1.5\mathrm{K}$ in git-harness).
+On Opus~5.5, actions ($61.3 \pm 12.9$ vs.\ $60.8 \pm 12.8$), mistakes, and steps are statistically indistinguishable, while git-harness uses $8.1\times$ fewer input tokens with non-overlapping $95\%$ CIs ($218.3 \pm 139.9\mathrm{K}$ vs.\ $1{,}778.8 \pm 434.3\mathrm{K}$), because Prime Agent v0.10.6's expanded default RLM/continual-harness Turn-0 prompt alone consumes $31.5\mathrm{K}$ tokens on Kimi~K3.1 and $49.8\mathrm{K}$ tokens on Opus~5.5 (up from $13.3\mathrm{K}$ in v0.10.5 in RQ3, vs.\ $<1.5\mathrm{K}$ in git-harness).
 On Kimi~K3.1, git-harness also lowered mean actions ($50.3$ vs.\ $56.3$), mistakes ($10.0$ vs.\ $16.3$), and input tokens ($3.5\times$ less).
 
 \begin{table}[!ht]
