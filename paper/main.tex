@@ -121,7 +121,7 @@ Across 240 matrix trials spanning four frontier models and five harnesses, git-h
 % ======================================================================
 
 Figure~\ref{fig:architecture} shows the six-layer architecture of git-harness.
-Lower layers own Git storage and session commit graphs (\S\ref{sec:arch-overview}--\ref{sec:git-core}); middle layers execute tools, offload blobs, and coordinate worktree subagents (\S\ref{sec:runtime-orch}); upper layers handle cold search, memory, and operational guardrails (\S\ref{sec:knowledge}--\ref{sec:invariants}).
+Lower layers own Git storage and session commit graphs (\S\ref{sec:arch-overview}--\ref{sec:git-core}); middle layers execute tools, offload blobs, and coordinate worktree subagents (\S\ref{sec:runtime-orch}); upper layers handle cold search, gated memory, secret-scrubbed session sharing, and operational guardrails (\S\ref{sec:knowledge}--\ref{sec:invariants}).
 
 \begin{figure}[!t]
 \centering
@@ -217,6 +217,16 @@ Every proposed update passes deterministic pre-commit gates that reject leaked A
 Each accepted commit records a second-parent link back to its originating session commit, which directly addresses cross-session memory contamination~\citep{karten2026primeagent}.
 Exact retrieval of compacted history (\emph{cold recall}) uses a disposable SQLite FTS5 index over all harness branches.
 This index can be wiped and deterministically rebuilt from Git objects at any time.
+
+\subsection{Cross-user session sharing and secret-scrubbed handoff bundles}
+\label{sec:sharing}
+Because every turn, workspace snapshot, and offloaded output is already an immutable Git object, sharing agent sessions across machines or teammates reduces to standard Git bundle transport rather than a centralized server.
+Before export, \texttt{git-harness share} rewrites a sanitized commit chain onto an ephemeral staging ref: it excludes sensitive dotfiles and key material (\texttt{.env*}, \texttt{*.pem}, \texttt{*.key}, credential files) from workspace trees and deterministically redacts API keys, bearer tokens, passwords, and private keys across events and text blobs into correlation-preserving tags (\texttt{[REDACTED:<KIND>:<sha256\_8>]}).
+An optional \texttt{--compact-only} mode collapses the trace into a single scrubbed handoff commit suitable for pull-request attachment, after which \texttt{git bundle create} packages a portable single-file archive and deletes the staging ref.
+
+On the receiving side, \texttt{git-harness import} fetches the bundle into an isolated namespace (\code{refs/harness/imported/<name>}) without touching \texttt{HEAD}, user branches, or the working tree unless \texttt{--materialize} is explicitly requested.
+It seeds a fresh working session via a dual-parent handoff anchor: the active prompt receives only a compact summary quarantined as untrusted external context (preventing cross-user prompt injection into pinned system memory), while \texttt{parent2} links the full imported trace so \texttt{RecallIndex} indexes \code{refs/harness/imported/*} for immediate cold search.
+End-to-end cross-repository tests verify that raw secret bytes never appear in exported bundle binaries, excluded key files stay absent, and recipient repositories maintain a clean \texttt{git status}.
 
 \subsection{Operational lessons for long-horizon runs}
 \label{sec:invariants}
