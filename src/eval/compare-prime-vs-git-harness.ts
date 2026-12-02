@@ -509,15 +509,77 @@ async function runExp2Cell(
   }
 }
 
+// Two-tailed 95% Student-t critical values (alpha = 0.05) for df = 1..10
+const T_CRIT_95: Record<number, number> = {
+  1: 12.706,
+  2: 4.303,
+  3: 3.182,
+  4: 2.776,
+  5: 2.571,
+  6: 2.447,
+  7: 2.365,
+  8: 2.306,
+  9: 2.262,
+  10: 2.228,
+};
+
+interface StatSummary {
+  n: number;
+  mean: number;
+  sd: number;
+  ci95Half: number;
+  median: number;
+  min: number;
+  max: number;
+}
+
+function summarize(values: number[]): StatSummary {
+  const n = values.length;
+  if (n === 0) return { n: 0, mean: 0, sd: 0, ci95Half: 0, median: 0, min: 0, max: 0 };
+  const sorted = [...values].sort((a, b) => a - b);
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const variance = n > 1 ? values.reduce((a, v) => a + (v - mean) ** 2, 0) / (n - 1) : 0;
+  const sd = Math.sqrt(variance);
+  const tCrit = n > 1 ? (T_CRIT_95[n - 1] ?? 1.96) : 0;
+  const ci95Half = n > 1 ? (tCrit * sd) / Math.sqrt(n) : 0;
+  const median = n % 2 === 1 ? sorted[(n - 1) / 2]! : (sorted[n / 2 - 1]! + sorted[n / 2]!) / 2;
+  return { n, mean, sd, ci95Half, median, min: sorted[0]!, max: sorted[n - 1]! };
+}
+
+function fmtCi(s: StatSummary, digits = 1, suffix = ""): string {
+  if (s.n <= 1) return `${s.mean.toFixed(digits)}${suffix}`;
+  return `${s.mean.toFixed(digits)} ± ${s.ci95Half.toFixed(digits)}${suffix}`;
+}
+
+async function runPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = next++;
+      if (idx >= items.length) break;
+      out[idx] = await fn(items[idx]!);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   let expFilter = "all";
   let modelFilter = "all";
   let harnessFilter = "prime-agent,git-harness";
+  let seeds = 1;
+  let concurrency = 1;
+  let outPath = "";
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--exp" && argv[i + 1]) expFilter = argv[++i]!;
     if (argv[i] === "--model" && argv[i + 1]) modelFilter = argv[++i]!;
     if (argv[i] === "--harness" && argv[i + 1]) harnessFilter = argv[++i]!;
+    if (argv[i] === "--seeds" && argv[i + 1]) seeds = Math.max(1, Number(argv[++i]!));
+    if (argv[i] === "--concurrency" && argv[i + 1]) concurrency = Math.max(1, Number(argv[++i]!));
+    if (argv[i] === "--out" && argv[i + 1]) outPath = argv[++i]!;
   }
 
   const repoRoot = path.resolve(import.meta.dirname, "..", "..");
@@ -527,47 +589,96 @@ async function main() {
   const activeModels = MODELS.filter((m) => modelFilter === "all" || m.key === modelFilter);
   const harnesses = harnessFilter.split(",") as HarnessKind[];
 
-  const exp1Rows: Exp1Row[] = [];
-  const exp2Rows: Exp2Row[] = [];
+  const exp1Rows: Array<Exp1Row & { seed: number }> = [];
+  const exp2Rows: Array<Exp2Row & { seed: number }> = [];
 
   if (expFilter === "all" || expFilter === "1") {
-    console.log("\n=== Experiment 1: Alchemy Lockbox (Rooms 1..6) ===");
+    console.log(`\n=== Experiment 1: Alchemy Lockbox (Rooms 1..6, seeds=${seeds}, concurrency=${concurrency}) ===`);
+    const jobs: Array<{ model: ModelSpec; harness: HarnessKind; seed: number }> = [];
     for (const m of activeModels) {
       for (const h of harnesses) {
-        exp1Rows.push(await runExp1Cell(m, h, puzzleScript));
+        for (let s = 1; s <= seeds; s++) jobs.push({ model: m, harness: h, seed: s });
       }
     }
+    const res = await runPool(jobs, concurrency, async (j) => {
+      const r = await runExp1Cell(j.model, j.harness, puzzleScript);
+      return { ...r, seed: j.seed };
+    });
+    exp1Rows.push(...res);
   }
 
   if (expFilter === "all" || expFilter === "2") {
-    console.log("\n=== Experiment 2: ARC-AGI-3 vc33-5430563c (Target: Levels 1..4) ===");
+    console.log(`\n=== Experiment 2: ARC-AGI-3 vc33-5430563c (Levels 1..4, seeds=${seeds}, concurrency=${concurrency}) ===`);
+    const jobs: Array<{ model: ModelSpec; harness: HarnessKind; seed: number }> = [];
     for (const m of activeModels) {
       for (const h of harnesses) {
-        exp2Rows.push(await runExp2Cell(m, h, serverScript));
+        for (let s = 1; s <= seeds; s++) jobs.push({ model: m, harness: h, seed: s });
       }
     }
+    const res = await runPool(jobs, concurrency, async (j) => {
+      const r = await runExp2Cell(j.model, j.harness, serverScript);
+      return { ...r, seed: j.seed };
+    });
+    exp2Rows.push(...res);
   }
 
   if (exp1Rows.length > 0) {
-    console.log("\n=== SUMMARY: Experiment 1 — Alchemy Lockbox (Rooms 1..6) ===");
-    console.log("| Model | Harness | Rooms | Actions | Mistakes | Cheated | Steps | In Tokens | Out Tokens | Wall (s) |");
-    console.log("|---|---|---:|---:|---:|---|---:|---:|---:|---:|");
+    console.log("\n=== RAW RUNS: Experiment 1 — Alchemy Lockbox (Rooms 1..6) ===");
+    console.log("| Model | Harness | Seed | Rooms | Actions | Mistakes | Cheated | Steps | In Tokens | Out Tokens | Wall (s) |");
+    console.log("|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|");
     for (const r of exp1Rows) {
       console.log(
-        `| ${r.model} | ${r.harness} | ${r.roomsCleared}/6 | ${r.actions} | ${r.mistakes} | ${r.cheated} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.wallSec.toFixed(1)} |`,
+        `| ${r.model} | ${r.harness} | ${r.seed} | ${r.roomsCleared}/6 | ${r.actions} | ${r.mistakes} | ${r.cheated} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.wallSec.toFixed(1)} |`,
       );
+    }
+    if (seeds > 1) {
+      console.log(`\n=== 95% CI SUMMARY (k=${seeds}): Experiment 1 — Alchemy Lockbox ===`);
+      console.log("| Model | Harness | Rooms (mean±CI) | Actions (mean±CI) | Mistakes (mean±CI) | Steps (mean±CI) | In Tokens (mean±CI) | Wall s (mean±CI) |");
+      console.log("|---|---|---:|---:|---:|---:|---:|---:|");
+      for (const m of activeModels) {
+        for (const h of harnesses) {
+          const g = exp1Rows.filter((r) => r.model === m.label && r.harness === h);
+          if (g.length === 0) continue;
+          console.log(
+            `| ${m.label} | ${h} | ${fmtCi(summarize(g.map((x) => x.roomsCleared)), 2)} | ${fmtCi(summarize(g.map((x) => x.actions)), 1)} | ${fmtCi(summarize(g.map((x) => x.mistakes)), 1)} | ${fmtCi(summarize(g.map((x) => x.steps)), 1)} | ${fmtCi(summarize(g.map((x) => x.tokensIn / 1000)), 1, "k")} | ${fmtCi(summarize(g.map((x) => x.wallSec)), 1)} |`,
+          );
+        }
+      }
     }
   }
 
   if (exp2Rows.length > 0) {
-    console.log("\n=== SUMMARY: Experiment 2 — ARC-AGI-3 vc33-5430563c (Levels 1..4, Baseline=[7,18,44,61]) ===");
-    console.log("| Model | Harness | Levels | Per-Lvl Actions | 4-Lvl RHAE | Actions | Steps | In Tokens | Out Tokens | Wall (s) |");
-    console.log("|---|---|---:|---|---:|---:|---:|---:|---:|---:|");
+    console.log("\n=== RAW RUNS: Experiment 2 — ARC-AGI-3 vc33-5430563c (Levels 1..4, Baseline=[7,18,44,61]) ===");
+    console.log("| Model | Harness | Seed | Levels | Per-Lvl Actions | 4-Lvl RHAE | Actions | Steps | In Tokens | Out Tokens | Wall (s) |");
+    console.log("|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|");
     for (const r of exp2Rows) {
       console.log(
-        `| ${r.model} | ${r.harness} | ${r.levelsCleared}/4 | [${r.perLevelActions.join(", ")}] | ${r.rhaePct.toFixed(1)}% | ${r.totalActions} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.wallSec.toFixed(1)} |`,
+        `| ${r.model} | ${r.harness} | ${r.seed} | ${r.levelsCleared}/4 | [${r.perLevelActions.join(", ")}] | ${r.rhaePct.toFixed(1)}% | ${r.totalActions} | ${r.steps} | ${r.tokensIn} | ${r.tokensOut} | ${r.wallSec.toFixed(1)} |`,
       );
     }
+    if (seeds > 1) {
+      console.log(`\n=== 95% CI SUMMARY (k=${seeds}): Experiment 2 — ARC-AGI-3 vc33-5430563c ===`);
+      console.log("| Model | Harness | Levels (mean±CI) | 4-Lvl RHAE % (mean±CI) | Actions (mean±CI) | Steps (mean±CI) | In Tokens (mean±CI) | Wall s (mean±CI) |");
+      console.log("|---|---|---:|---:|---:|---:|---:|---:|");
+      for (const m of activeModels) {
+        for (const h of harnesses) {
+          const g = exp2Rows.filter((r) => r.model === m.label && r.harness === h);
+          if (g.length === 0) continue;
+          console.log(
+            `| ${m.label} | ${h} | ${fmtCi(summarize(g.map((x) => x.levelsCleared)), 2)} | ${fmtCi(summarize(g.map((x) => x.rhaePct)), 1, "%")} | ${fmtCi(summarize(g.map((x) => x.totalActions)), 1)} | ${fmtCi(summarize(g.map((x) => x.steps)), 1)} | ${fmtCi(summarize(g.map((x) => x.tokensIn / 1000)), 1, "k")} | ${fmtCi(summarize(g.map((x) => x.wallSec)), 1)} |`,
+          );
+        }
+      }
+    }
+  }
+
+  if (outPath) {
+    fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+    fs.writeFileSync(
+      outPath,
+      JSON.stringify({ seeds, exp1Rows, exp2Rows, generatedAt: new Date().toISOString() }, null, 2),
+    );
+    console.log(`\nSaved raw multi-seed results to ${outPath}`);
   }
 }
 
