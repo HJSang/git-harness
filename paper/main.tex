@@ -61,7 +61,7 @@ Every turn, workspace snapshot, offloaded tool output, and subagent branch becom
 This single store provides atomic conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
 On the 89-task Terminal-Bench v2.1 sweep, git-harness matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration, and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$).
 It adds only $0.55\%$ median Git overhead and exports valid forensic bundles on all 89 runs.
-Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive (up to $14/15$ on Opus 5.5 with the updated runtime) with zero Anthropic timeouts, and a fresh $k = 4$ paired validation ($120$ Opus 5.5 trials) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, paired $\Delta = 0.0\,\mathrm{pp}$, $p = 1.000$) with $100\%$ bundle survival.
+Across 240 cross-harness trials spanning four frontier models, git-harness remains competitive (up to $14/15$ on Opus 5.5 with the updated runtime) with zero Anthropic timeouts in the matrix, and a fresh $k = 4$ paired validation ($120$ Opus 5.5 trials) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, paired $\Delta = 0.0\,\mathrm{pp}$, $p = 1.000$) with $100\%$ bundle survival.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
@@ -580,7 +580,7 @@ Append-only prompt prefix & \textbf{Yes (\texttt{-1st-par})} & Not reported & No
 Agent-to-agent comm. & \textbf{Branch merge + notes} & Async queues & Manual merge & Event bus & None \\
 Multi-agent provenance & \textbf{\texttt{parent2} + notes} & Queue tree & Manual merge & Sub-events & None \\
 Pre-commit memory gates & \textbf{Gated + audited} & Noted open issue & No & No & N/A \\
-Portable single-file trace & \textbf{\texttt{git bundle}} & Log dir & Dir & Log dir & JSONL \\
+Portable single-file trace & \textbf{Scrubbed \texttt{git bundle}} & Log dir & Dir & Log dir & JSONL \\
 \bottomrule
 \end{tabular}}
 \end{table}
@@ -604,7 +604,8 @@ First-parent projection keeps prompt prefixes append-only purely at the harness 
 git-harness offers an alternative way to structure a coding agent harness: putting all five subsystems directly on Git's content-addressed object model replaces five separate stores with one zero-dependency runtime.
 Our evaluation tests whether this Git-native design holds up in practice alongside existing harnesses.
 On the 89-task Terminal-Bench v2.1 sweep, git-harness matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), lowers mean latency ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) and mean cost ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$), adds $0.55\%$ median Git overhead, and achieves $100\%$ bundle survival.
-Across 240 cross-harness trials spanning four frontier models and five harnesses, git-harness achieves comparable Pass@1 with zero Anthropic timeouts, while taking longer and costing more per pass on Fable 5.2 because of extended thinking traces.
+Across 240 cross-harness trials spanning four frontier models and five harnesses, git-harness achieves comparable Pass@1 with zero Anthropic timeouts in the matrix, while taking longer and costing more per pass on Fable 5.2 because of extended thinking traces.
+A fresh $k = 4$ paired validation on the 15-task Opus 5.5 slice ($120$ trials) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, paired $\Delta = 0.0\,\mathrm{pp}$, $p = 1.000$) alongside $60/60$ valid Git bundle exports.
 Our trajectories also point to three practical lessons: eager Turn-0 subagent delegation hurt accuracy and cost in our single-seed ablation, output tokens and timeout tail-risk govern Anthropic spend, and portable forensics expose wire-protocol bugs that otherwise hide behind fixed-model scores.
 
 \paragraph{Limitations.}
@@ -633,7 +634,7 @@ Three serialized dual-parent \texttt{subagent-merge} commits then joined them on
 Walking \texttt{git rev-list --first-parent} follows only the solid top spine (\texttt{2f029c58} $\to$ \texttt{869c43da} $\to$ \texttt{64a967aa} $\to$ \texttt{42c612eb} $\to$ \texttt{246a9550} $\to \dots \to$ \texttt{23a0d7c0}).
 This excludes all $1.18\mathrm{M}$ worker tokens from the parent KV-cache while preserving full provenance via \texttt{parent2}.
 
-\begin{figure}[!h]
+\begin{figure}[!ht]
 \centering
 \includegraphics[width=\linewidth]{fig_dag_trace.pdf}
 \caption{\textbf{Unpacked Git DAG from \code{winning-avg-corewars} (\texttt{session.bundle}).} Three isolated worktree subagents fork from Step~1, consume $1.18\mathrm{M}$ worker tokens, and join the main session via serialized dual-parent squash-merge commits. Prompt projection follows only the solid \texttt{--first-parent} spine ($\le 13.5\mathrm{K}$ tokens), while dashed \texttt{parent2} edges preserve complete worker history in Git.}
@@ -645,7 +646,7 @@ At Step~224 (\texttt{0e7f13ce}), active prompt context reached $160.0\mathrm{K}$
 Layer~1 committed compaction anchor \texttt{c5a8756c} and reset Step~225 (\texttt{a47a34b9}) to $1.5\mathrm{K}$ tokens while preserving workspace tree \texttt{a81862f4}.
 Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FTS5 \texttt{recall} in $4\,\mathrm{ms}$ and $2\,\mathrm{ms}$ to recover archived pre-compaction details (Figure~\ref{fig:compact-trace}).
 
-\begin{figure}[!h]
+\begin{figure}[!ht]
 \centering
 \includegraphics[width=\linewidth]{fig_compact_trace.pdf}
 \caption{\textbf{Unpacked compaction and cold-recall trace from \mbox{\texttt{path-tracing-reverse}} (\texttt{session.bundle}).} Compaction anchor \texttt{c5a8756c} resets active \texttt{--first-parent} projection from $160.0\mathrm{K}$ to $1.5\mathrm{K}$ tokens ($-99.1\%$) while leaving Steps~1--224 archived in Git. Subsequent steps recover archived details in $2\text{--}4\,\mathrm{ms}$ through the disposable SQLite FTS5 index.}
