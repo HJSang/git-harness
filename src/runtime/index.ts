@@ -23,6 +23,7 @@ export type {
   ToolSchema,
 } from "./types.ts";
 export {
+  createCompactTool,
   createCoreTools,
   type CommandExecRequest,
   type CommandExecResult,
@@ -50,10 +51,12 @@ export {
 export { AgentRuntime, DEFAULT_SYSTEM_PROMPT, type AgentRuntimeOptions } from "./agent-loop.ts";
 export {
   createApprovalHook,
+  createResourceMeterHook,
   createStuckLoopHook,
   createWorkspaceDiffHook,
   type ApprovalDecision,
   type ApprovalHookOptions,
+  type ResourceMeterHookOptions,
   type StuckLoopHookOptions,
   type WorkspaceDiffHookOptions,
 } from "./hooks.ts";

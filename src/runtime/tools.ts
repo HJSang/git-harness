@@ -40,6 +40,8 @@ export interface CoreToolsOptions {
   maxOutputChars?: number;
   /** Default shell timeout in milliseconds (default: 30000). */
   bashTimeoutMs?: number;
+  /** Maximum model-requested shell timeout in milliseconds (default: 600000 = 10m). */
+  maxBashTimeoutMs?: number;
   /** Optional Git blob reader enabling `read({ path: "blob://<sha>", startLine, endLine })`. */
   readBlob?: (sha: string) => Uint8Array;
   /** Optional Git commit file reader enabling `read({ path: "commit://<sha>/<relPath>", startLine, endLine })`. */
@@ -85,6 +87,7 @@ export function createCoreTools(options?: CoreToolsOptions): Tool[] {
   const enforceBoundary = options?.enforceWorkspaceBoundary ?? true;
   const maxOutputChars = options?.maxOutputChars ?? DEFAULT_MAX_OUTPUT_CHARS;
   const defaultTimeoutMs = options?.bashTimeoutMs ?? DEFAULT_BASH_TIMEOUT_MS;
+  const maxTimeoutMs = options?.maxBashTimeoutMs ?? 600_000;
   const readBlob = options?.readBlob;
   const readCommitFile = options?.readCommitFile;
   const readSkillFile = options?.readSkillFile;
@@ -267,19 +270,30 @@ export function createCoreTools(options?: CoreToolsOptions): Tool[] {
   const bashTool: Tool = {
     schema: {
       name: "bash",
-      description: "Run a shell command in the workspace root and return stdout, stderr, and exit code.",
+      description:
+        "Run a shell command in the workspace root and return stdout, stderr, and exit code. Set `timeoutSec` for long builds/tests instead of polling.",
       parameters: {
         type: "object",
         properties: {
           command: { type: "string", description: "Shell command to run" },
-          timeoutMs: { type: "number", description: "Optional timeout in ms" },
+          timeoutSec: {
+            type: "number",
+            description: "Optional model-chosen timeout in seconds (e.g. 120 or 300 for long tasks).",
+          },
+          timeoutMs: { type: "number", description: "Optional timeout in ms (legacy alias)." },
         },
         required: ["command"],
       },
     },
     async execute(args, ctx: ToolExecutionContext): Promise<ToolResult> {
       const command = String(args.command ?? "");
-      const timeout = Number(args.timeoutMs ?? defaultTimeoutMs);
+      const requestedMs =
+        typeof args.timeoutSec === "number" && args.timeoutSec > 0
+          ? Math.floor(args.timeoutSec * 1000)
+          : typeof args.timeoutMs === "number" && args.timeoutMs > 0
+            ? Math.floor(args.timeoutMs)
+            : defaultTimeoutMs;
+      const timeout = Math.max(100, Math.min(requestedMs, maxTimeoutMs));
       if (execCommand) {
         const res = await execCommand({
           command,
@@ -341,4 +355,64 @@ export function createCoreTools(options?: CoreToolsOptions): Tool[] {
   };
 
   return [readTool, writeTool, editTool, bashTool];
+}
+
+/**
+ * Model-callable Git-native subtask-boundary compaction tool (inspired by Freehand's
+ * self-managed memory, upgraded to be lossless via dual-parent Git compaction anchors).
+ * Lets the model prune active context at natural subtask boundaries while preserving
+ * 100% of raw history via `parent2` and cold `RecallIndex` search.
+ */
+export function createCompactTool(sessions: {
+  compact(input: { sessionRef: string; title: string; summary: string }): string;
+}): Tool {
+  return {
+    schema: {
+      name: "compact",
+      description:
+        "Commit a non-destructive dual-parent Git compaction anchor at a natural subtask boundary. " +
+        "Resets the active prompt window to your concise summary while keeping 100% of prior history intact in Git (`parent2`) and searchable via `recall`.",
+      parameters: {
+        type: "object",
+        properties: {
+          summary: {
+            type: "string",
+            description: "Concise summary of verified facts, decisions, file paths, and next steps to retain.",
+          },
+          title: {
+            type: "string",
+            description: "Optional short title for the compaction commit.",
+          },
+        },
+        required: ["summary"],
+      },
+    },
+    readOnly: false,
+    parallelSafe: false,
+    async execute(args, ctx: ToolExecutionContext): Promise<ToolResult> {
+      const summary = typeof args.summary === "string" ? args.summary.trim() : "";
+      if (!summary) {
+        return { output: "compact error: 'summary' must be a non-empty string.", isError: true };
+      }
+      const title =
+        typeof args.title === "string" && args.title.trim().length > 0
+          ? args.title.trim()
+          : "model-initiated subtask compaction";
+      try {
+        const anchorSha = sessions.compact({
+          sessionRef: ctx.sessionRef,
+          title,
+          summary,
+        });
+        return {
+          output: `Compacted session '${ctx.sessionRef}' at anchor ${anchorSha.slice(0, 8)} (prior history preserved via parent2 & searchable via recall).`,
+        };
+      } catch (err) {
+        return {
+          output: `compact error: ${err instanceof Error ? err.message : String(err)}`,
+          isError: true,
+        };
+      }
+    },
+  };
 }

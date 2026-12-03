@@ -99,6 +99,9 @@ class _HarnessBridge:
     def view_image(self, path, sha=None):
         return self.call("view_image", path=path, sha=sha)
 
+    def compact(self, summary, title=None):
+        return self.call("compact", summary=summary, title=title)
+
 _HARNESS = _HarnessBridge()
 _G = {"__name__": "__main__", "harness": _HARNESS}
 

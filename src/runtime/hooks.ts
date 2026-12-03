@@ -262,3 +262,64 @@ export function createWorkspaceDiffHook(options: WorkspaceDiffHookOptions): Runt
     },
   };
 }
+
+export interface ResourceMeterHookOptions {
+  /** Optional SessionStore for estimating current active context tokens (~chars/4). */
+  sessions?: { project(ref: string): { messages: Array<{ content: string }> } };
+  /** Optional context window token size for display (e.g. 200_000). */
+  contextWindowTokens?: number;
+  /** Optional wall-clock budget in seconds for display. */
+  timeBudgetSec?: number;
+}
+
+/**
+ * Freehand-inspired per-turn resource meter hook.
+ * Appends a concise one-line status footer (`[meter: step X/Y | ctx ~Nk | elapsed Ts]`)
+ * to each tool result—telling the model where it stands without prescriptive rules
+ * while keeping all prior prompt prefixes 100% KV-cache invariant.
+ */
+export function createResourceMeterHook(options: ResourceMeterHookOptions = {}): RuntimeHook {
+  let turnStartMs = Date.now();
+
+  return {
+    name: "resource-meter",
+    preTurn() {
+      turnStartMs = Date.now();
+    },
+    postTool(ctx) {
+      const parts: string[] = [];
+      if (ctx.step !== undefined && ctx.maxSteps !== undefined) {
+        parts.push(`step ${ctx.step}/${ctx.maxSteps}`);
+      } else if (ctx.step !== undefined) {
+        parts.push(`step ${ctx.step}`);
+      }
+      if (options.sessions) {
+        try {
+          const proj = options.sessions.project(ctx.sessionRef);
+          const chars = proj.messages.reduce((n, m) => n + (m.content?.length ?? 0), 0);
+          const estTok = Math.round(chars / 4);
+          const tokStr = estTok >= 1000 ? `${(estTok / 1000).toFixed(1)}k` : `${estTok}`;
+          if (options.contextWindowTokens) {
+            const winStr = `${Math.round(options.contextWindowTokens / 1000)}k`;
+            parts.push(`ctx ~${tokStr}/${winStr}`);
+          } else {
+            parts.push(`ctx ~${tokStr}`);
+          }
+        } catch {
+          // ignore projection failure on empty session
+        }
+      }
+      const elapsedSec = Math.max(0, Math.round((Date.now() - turnStartMs) / 1000));
+      if (options.timeBudgetSec) {
+        parts.push(`elapsed ${elapsedSec}s/${options.timeBudgetSec}s`);
+      } else {
+        parts.push(`elapsed ${elapsedSec}s`);
+      }
+      if (parts.length === 0) return undefined;
+      return {
+        ...ctx.result,
+        output: `${ctx.result.output}\n[meter: ${parts.join(" | ")}]`,
+      };
+    },
+  };
+}

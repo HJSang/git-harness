@@ -266,6 +266,23 @@ export function createGitReplBindings(options: GitReplBindingsOptions): GitReplB
       };
     },
 
+    compact(params, ctx) {
+      const summary = typeof params.summary === "string" ? params.summary.trim() : "";
+      if (!summary) {
+        throw new Error("harness.compact(summary, title=None) requires a non-empty 'summary'.");
+      }
+      const title =
+        typeof params.title === "string" && params.title.trim().length > 0
+          ? params.title.trim()
+          : "model-initiated subtask compaction";
+      const anchorSha = options.sessions.compact({
+        sessionRef: ctx.sessionRef,
+        title,
+        summary,
+      });
+      return { ok: true, anchor_sha: anchorSha, short_sha: anchorSha.slice(0, 8) };
+    },
+
     async subagent(params, ctx) {
       return runOneSubagent(params, ctx.sessionRef, ctx.signal);
     },
