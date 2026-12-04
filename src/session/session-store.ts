@@ -558,13 +558,38 @@ export class SessionStore {
     workspaceTree: Sha | null;
     summary: string | null;
   }): Sha {
-    const eventsBlob = this.store.writeBlob(encodeJsonLines(params.events));
+    const encodedEvents = encodeJsonLines(params.events);
+    const eventsBlob = this.store.writeBlob(encodedEvents);
     const stateBlob = this.store.writeBlob(JSON.stringify(params.state, null, 2) + "\n");
 
-    const turnTree = this.store.writeTree([
+    const turnEntries: TreeEntry[] = [
       { mode: "100644", type: "blob", sha: eventsBlob, name: "events.jsonl" },
       { mode: "100644", type: "blob", sha: stateBlob, name: "state.json" },
-    ]);
+    ];
+
+    // Attach every offloaded `blob://<sha>` referenced in this turn's events under
+    // `turn/blobs/<sha>` so offloaded tool outputs are first-class reachable Git tree
+    // entries (surviving `git gc` and automatically included in `git bundle create`).
+    const referencedBlobs = new Set<Sha>();
+    for (const match of encodedEvents.matchAll(/blob:\/\/([0-9a-f]{40,64})/gi)) {
+      const sha = match[1]!.toLowerCase();
+      if (referencedBlobs.has(sha)) continue;
+      try {
+        this.store.readBlob(sha);
+        referencedBlobs.add(sha);
+      } catch {
+        // Ignore prose references that do not correspond to an existing blob object.
+      }
+    }
+    if (referencedBlobs.size > 0) {
+      const blobEntries: TreeEntry[] = [...referencedBlobs]
+        .sort()
+        .map((sha) => ({ mode: "100644", type: "blob", sha, name: sha }));
+      const blobsTree = this.store.writeTree(blobEntries);
+      turnEntries.push({ mode: "040000", type: "tree", sha: blobsTree, name: "blobs" });
+    }
+
+    const turnTree = this.store.writeTree(turnEntries);
 
     const rootEntries: TreeEntry[] = [
       { mode: "040000", type: "tree", sha: turnTree, name: "turn" },

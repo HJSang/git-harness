@@ -26,9 +26,11 @@ import {
   AnthropicAdapter,
   OpenAICompatAdapter,
   RLM_REPL_ONLY_SYSTEM_PROMPT,
+  createCompactTool,
   createCoreTools,
   createGitReplBindings,
   createPythonReplTool,
+  createResourceMeterHook,
   createStuckLoopHook,
   type ModelAdapter,
 } from "../runtime/index.ts";
@@ -197,6 +199,7 @@ async function runGitHarness(opts: {
   maxSteps: number;
   timeoutMs: number;
   replOnly?: boolean;
+  freehand?: boolean;
 }): Promise<HarnessStats> {
   const store = new GitCliStore({ repoRoot: opts.cwd });
   const sessions = new SessionStore(store);
@@ -210,7 +213,17 @@ async function runGitHarness(opts: {
   });
   // In --repl-only mode, python_repl is the ONLY tool (plus optional multimodal `read` for PNG images if needed,
   // or pure python_repl matching prime-agent's single-REPL architecture!).
-  const tools = opts.replOnly ? [repl.tool] : [...createCoreTools(), repl.tool];
+  const tools = opts.replOnly
+    ? [repl.tool]
+    : opts.freehand
+      ? [...createCoreTools(), repl.tool, createCompactTool(sessions)]
+      : [...createCoreTools(), repl.tool];
+  const hooks = [
+    createStuckLoopHook({ sessions, subagentsEnabled: false }),
+    ...(opts.freehand
+      ? [createResourceMeterHook({ maxSteps: opts.maxSteps, maxContextTokens: 200_000 })]
+      : []),
+  ];
   let steps = 0;
   let tokensIn = 0;
   let tokensOut = 0;
@@ -228,7 +241,7 @@ async function runGitHarness(opts: {
     model: opts.model.makeGitHarnessAdapter(),
     workspaceRoot: opts.cwd,
     tools,
-    hooks: [createStuckLoopHook({ sessions, subagentsEnabled: false })],
+    hooks,
     allowOutsideWorkspace: true,
     defaultMaxSteps: opts.maxSteps,
     defaultCheckpointEverySteps: 1,
@@ -269,7 +282,12 @@ async function runGitHarness(opts: {
 // ---------------------------------------------------------------------------
 // Exp 1: Alchemy Lockbox (Rooms 1..6)
 // ---------------------------------------------------------------------------
-type HarnessKind = "prime-agent" | "git-harness" | "git-harness-repl";
+type HarnessKind =
+  | "prime-agent"
+  | "git-harness"
+  | "git-harness-repl"
+  | "git-harness-freehand"
+  | "git-harness-repl-freehand";
 
 interface Exp1Row extends HarnessStats {
   model: string;
@@ -307,7 +325,8 @@ async function runExp1Cell(
             prompt,
             maxSteps: 55,
             timeoutMs: 360_000,
-            replOnly: harness === "git-harness-repl",
+            replOnly: harness === "git-harness-repl" || harness === "git-harness-repl-freehand",
+            freehand: harness === "git-harness-freehand" || harness === "git-harness-repl-freehand",
           });
 
     const finalState = JSON.parse(fs.readFileSync(stateFile, "utf8")) as PuzzleState;
@@ -480,15 +499,33 @@ async function runExp2Cell(
             prompt,
             maxSteps: 60,
             timeoutMs: 480_000,
-            replOnly: harness === "git-harness-repl",
+            replOnly: harness === "git-harness-repl" || harness === "git-harness-repl-freehand",
+            freehand: harness === "git-harness-freehand" || harness === "git-harness-repl-freehand",
           });
 
-    const statusResp = await fetch(`http://127.0.0.1:${srv.port}/status`);
-    const ledger = (await statusResp.json()) as {
-      levels_completed: number;
-      level_clear_actions: number[];
-      total_actions: number;
+    let ledger = {
+      levels_completed: 0,
+      level_clear_actions: [] as number[],
+      total_actions: 0,
     };
+    try {
+      const statusResp = await fetch(`http://127.0.0.1:${srv.port}/status`);
+      ledger = (await statusResp.json()) as typeof ledger;
+    } catch {
+      const framePath = path.join(cwd, "frame.json");
+      if (fs.existsSync(framePath)) {
+        try {
+          const f = JSON.parse(fs.readFileSync(framePath, "utf8")) as {
+            levels_completed?: number;
+            total_actions?: number;
+          };
+          ledger.levels_completed = f.levels_completed ?? 0;
+          ledger.total_actions = f.total_actions ?? 0;
+        } catch {
+          // ignore
+        }
+      }
+    }
 
     const row: Exp2Row = {
       model: model.label,

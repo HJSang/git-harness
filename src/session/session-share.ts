@@ -132,25 +132,22 @@ function scrubEvents(
     for (const k of r.kinds) stats.kinds.add(k);
     return r.scrubbed;
   };
-  return events.map((ev) => {
-    const clone = JSON.parse(JSON.stringify(ev)) as TurnEvent;
-    if (typeof clone.content === "string") clone.content = scrubStr(clone.content);
-    if (typeof clone.thinking === "string") clone.thinking = scrubStr(clone.thinking);
-    if (Array.isArray(clone.toolCalls)) {
-      for (const tc of clone.toolCalls) {
-        if (tc.arguments && typeof tc.arguments === "object") {
-          const raw = JSON.stringify(tc.arguments);
-          const scrubbed = scrubStr(raw);
-          try {
-            tc.arguments = JSON.parse(scrubbed);
-          } catch {
-            tc.arguments = { _scrubbed: scrubbed };
-          }
-        }
+  // Recursively scrub all string values across canonical TurnEvent shapes
+  // (`message.content`, `message.thinking`, `message.toolCalls[].arguments`,
+  // `tool_call.arguments`, `tool_result.output`, etc.).
+  const scrubValue = (val: unknown): unknown => {
+    if (typeof val === "string") return scrubStr(val);
+    if (Array.isArray(val)) return val.map(scrubValue);
+    if (val && typeof val === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+        out[k] = scrubValue(v);
       }
+      return out;
     }
-    return clone;
-  });
+    return val;
+  };
+  return events.map((ev) => scrubValue(ev) as TurnEvent);
 }
 
 function scrubTreeRecursive(
@@ -269,24 +266,58 @@ export function exportHandoffBundle(opts: ExportHandoffOptions): ExportHandoffRe
       summaryText = sr.scrubbed;
     }
 
-    const entries: TreeEntry[] = [];
-    const turnTree = opts.store.writeTree([
+    // Scrub any offloaded `turn/blobs/*` attached to the original commit and remap `blob://<sha>` refs.
+    const decoder = new TextDecoder();
+    let encodedEvents = scrubbedEvents.map((e) => JSON.stringify(e)).join("\n");
+    const blobsDirEntry = opts.store.resolvePath(rec.sha, "turn/blobs");
+    const scrubbedBlobEntries: TreeEntry[] = [];
+    if (blobsDirEntry && blobsDirEntry.type === "tree") {
+      for (const entry of opts.store.readTree(blobsDirEntry.sha)) {
+        if (entry.type !== "blob") continue;
+        const raw = opts.store.readBlob(entry.sha);
+        let finalSha = entry.sha;
+        if (isLikelyText(raw)) {
+          const r = scrubText(decoder.decode(raw), extraPatterns);
+          if (r.redactions > 0) {
+            stats.redactions += r.redactions;
+            for (const k of r.kinds) stats.kinds.add(k);
+            finalSha = opts.store.writeBlob(r.scrubbed);
+            encodedEvents = encodedEvents.replaceAll(`blob://${entry.sha}`, `blob://${finalSha}`);
+          }
+        }
+        scrubbedBlobEntries.push({ mode: "100644", type: "blob", sha: finalSha, name: finalSha });
+      }
+    }
+
+    const turnEntries: TreeEntry[] = [
       {
         mode: "100644",
         type: "blob",
-        sha: opts.store.writeBlob(scrubbedEvents.map((e) => JSON.stringify(e)).join("\n")),
+        sha: opts.store.writeBlob(encodedEvents ? `${encodedEvents}\n` : ""),
         name: "events.jsonl",
       },
-    ]);
-    entries.push({ mode: "040000", type: "tree", sha: turnTree, name: "turn" });
-    entries.push({
-      mode: "100644",
-      type: "blob",
-      sha: opts.store.writeBlob(
-        JSON.stringify({ ...rec.state, compactionAnchor: null }, null, 2),
-      ),
-      name: "state.json",
-    });
+      {
+        mode: "100644",
+        type: "blob",
+        sha: opts.store.writeBlob(
+          JSON.stringify({ ...rec.state, compactionAnchor: null }, null, 2) + "\n",
+        ),
+        name: "state.json",
+      },
+    ];
+    if (scrubbedBlobEntries.length > 0) {
+      scrubbedBlobEntries.sort((a, b) => a.name.localeCompare(b.name));
+      turnEntries.push({
+        mode: "040000",
+        type: "tree",
+        sha: opts.store.writeTree(scrubbedBlobEntries),
+        name: "blobs",
+      });
+    }
+
+    const entries: TreeEntry[] = [
+      { mode: "040000", type: "tree", sha: opts.store.writeTree(turnEntries), name: "turn" },
+    ];
     if (summaryText !== null) {
       entries.push({
         mode: "100644",
@@ -426,24 +457,23 @@ export function importHandoffBundle(opts: ImportHandoffOptions): ImportHandoffRe
   ].join("\n");
 
   // Commit a compact handoff anchor on the recipient's session with parent2 = importedTipSha
+  // (matches SessionStore.compact(): empty events.jsonl, summary.md holds the projected context).
   const turnTree = opts.store.writeTree([
     {
       mode: "100644",
       type: "blob",
-      sha: opts.store.writeBlob(
-        JSON.stringify({ type: "system", content: handoffSummary }),
-      ),
+      sha: opts.store.writeBlob(""),
       name: "events.jsonl",
+    },
+    {
+      mode: "100644",
+      type: "blob",
+      sha: opts.store.writeBlob(JSON.stringify({ version: 1, compactionAnchor: null }, null, 2) + "\n"),
+      name: "state.json",
     },
   ]);
   const entries: TreeEntry[] = [
     { mode: "040000", type: "tree", sha: turnTree, name: "turn" },
-    {
-      mode: "100644",
-      type: "blob",
-      sha: opts.store.writeBlob(JSON.stringify({ version: 1, compactionAnchor: null }, null, 2)),
-      name: "state.json",
-    },
     {
       mode: "100644",
       type: "blob",
@@ -454,7 +484,7 @@ export function importHandoffBundle(opts: ImportHandoffOptions): ImportHandoffRe
 
   let materialized = false;
   if (opts.materializeWorkspace && latestImported.workspaceTree) {
-    opts.store.materializeTree(latestImported.workspaceTree);
+    opts.store.materializeWorkspace(latestImported.workspaceTree);
     materialized = true;
     entries.push({
       mode: "040000",

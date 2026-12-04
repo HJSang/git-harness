@@ -182,6 +182,27 @@ export interface GitCliStoreOptions {
  * - Workspace snapshots use an isolated temporary `GIT_INDEX_FILE` seeded from
  *   `.git/index` (when present) so Git reuses the stat cache on large repos.
  */
+/** Simple FIFO-bounded Map for immutable Git object caching (prevents unbounded RAM growth). */
+class BoundedMap<K, V> extends Map<K, V> {
+  private readonly maxEntries: number;
+  private readonly maxBytes?: number;
+  constructor(maxEntries: number, maxBytes?: number) {
+    super();
+    this.maxEntries = maxEntries;
+    this.maxBytes = maxBytes;
+  }
+  override set(key: K, value: V): this {
+    if (this.maxBytes !== undefined && value instanceof Uint8Array && value.byteLength > this.maxBytes) {
+      return this;
+    }
+    if (!this.has(key) && this.size >= this.maxEntries) {
+      const oldest = this.keys().next().value;
+      if (oldest !== undefined) this.delete(oldest);
+    }
+    return super.set(key, value);
+  }
+}
+
 export class GitCliStore implements ObjectStore, WorktreeStore {
   public readonly repoRoot: string;
   public readonly detachedGitDir?: string;
@@ -195,10 +216,10 @@ export class GitCliStore implements ObjectStore, WorktreeStore {
   private readonly maxDetachedFileBytes: number;
   private readonly dynamicDetachedExcludes = new Set<string>();
 
-  // Git objects are mathematically immutable (SHA -> content), so caching is 100% sound.
-  private readonly blobCache = new Map<Sha, Uint8Array>();
-  private readonly treeCache = new Map<Sha, TreeEntry[]>();
-  private readonly commitCache = new Map<Sha, CommitObject>();
+  // Git objects are mathematically immutable (SHA -> content), so bounded caching is 100% sound.
+  private readonly blobCache = new BoundedMap<Sha, Uint8Array>(2048, 4 * 1024 * 1024);
+  private readonly treeCache = new BoundedMap<Sha, TreeEntry[]>(4096);
+  private readonly commitCache = new BoundedMap<Sha, CommitObject>(4096);
 
   constructor(options: GitCliStoreOptions) {
     this.repoRoot = path.resolve(options.repoRoot);
@@ -810,9 +831,19 @@ export class GitCliStore implements ObjectStore, WorktreeStore {
   private withPersistentShadowIndex<T>(fn: (env: NodeJS.ProcessEnv) => T): T {
     const idxPath = this.shadowIndexPath();
     const lockPath = `${idxPath}.lock`;
-    // Clear stale lock if a prior process was SIGKILLed.
+    // Only clear a stale lockfile (>60s old, e.g. prior SIGKILL); if another process holds a
+    // fresh lock, fall back to an isolated temp index instead of clobbering the active lock.
     if (fs.existsSync(lockPath)) {
-      fs.rmSync(lockPath, { force: true });
+      try {
+        const ageMs = Date.now() - fs.statSync(lockPath).mtimeMs;
+        if (ageMs > 60_000) {
+          fs.rmSync(lockPath, { force: true });
+        } else {
+          return this.withTempIndex(/* seedFromRealIndex */ true, fn);
+        }
+      } catch {
+        return this.withTempIndex(/* seedFromRealIndex */ true, fn);
+      }
     }
     if (!fs.existsSync(idxPath)) {
       const realIndex = path.join(this.gitDir, "index");
@@ -829,7 +860,6 @@ export class GitCliStore implements ObjectStore, WorktreeStore {
     } catch (err) {
       // If shadow index became corrupt, reset and retry once via clean temp index.
       fs.rmSync(idxPath, { force: true });
-      fs.rmSync(lockPath, { force: true });
       return this.withTempIndex(/* seedFromRealIndex */ true, fn);
     }
   }

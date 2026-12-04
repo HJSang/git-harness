@@ -73,26 +73,43 @@ test("Cross-user handoff bundle E2E (Alice -> Bob): scrubs secrets, excludes .en
       `// Debugged OOM in KV-cache allocator; AWS=${fakeAwsKey}\nexport const fix = true;\n`,
     );
 
+    // Write an offloaded blob containing a secret and reference it in canonical TurnEvent
+    const offloadedSha = aliceSessions.writeBlob(
+      `full crash log: ANTHROPIC_API_KEY=${fakeAnthropicKey}\nblock_size=256 overflow\n`,
+    );
+
     aliceSessions.commitTurn({
       sessionRef: aliceRef,
       title: "Step 1: reproduce CUDA OOM in KV-cache allocator",
       events: [
-        { type: "user", content: "Fix the KV-cache OOM bug." },
+        { type: "message", message: { role: "user", content: "Fix the KV-cache OOM bug." } },
         {
           type: "tool_result",
-          content: `env leaked ANTHROPIC_API_KEY=${fakeAnthropicKey} during test run; root cause: block_size=256 overflow`,
+          id: "tc1",
+          name: "bash",
+          output: `env leaked ANTHROPIC_API_KEY=${fakeAnthropicKey} during test run; root cause: block_size=256 overflow (full log in blob://${offloadedSha})`,
         },
       ],
       snapshotWorkspace: true,
     });
+
+    // Verify offloaded blob is attached under `turn/blobs/<sha>` so it is GC-reachable
+    const step1Sha = aliceStore.readRef(aliceRef)!;
+    assert.ok(
+      aliceStore.resolvePath(step1Sha, `turn/blobs/${offloadedSha}`),
+      "Offloaded blob must be reachable under turn/blobs/<sha>",
+    );
 
     aliceSessions.commitTurn({
       sessionRef: aliceRef,
       title: "Step 2: patch block_size overflow in fix.ts",
       events: [
         {
-          type: "assistant",
-          content: "Patched block_size overflow in fix.ts; ready for Bob to verify on B200.",
+          type: "message",
+          message: {
+            role: "assistant",
+            content: "Patched block_size overflow in fix.ts; ready for Bob to verify on B200.",
+          },
         },
       ],
       snapshotWorkspace: true,
@@ -108,16 +125,10 @@ test("Cross-user handoff bundle E2E (Alice -> Bob): scrubs secrets, excludes .en
     });
 
     assert.equal(exp.commitsExported, 2);
-    assert.ok(exp.redactions >= 2, `expected >=2 redactions, got ${exp.redactions}`);
+    assert.ok(exp.redactions >= 3, `expected >=3 redactions (event + blob + fix.ts), got ${exp.redactions}`);
     assert.ok(exp.filesExcluded.includes(".env"));
     assert.ok(exp.filesExcluded.includes("tls.key"));
     assert.ok(fs.existsSync(bundlePath));
-
-    // Verify ZERO raw secret bytes appear anywhere in the exported bundle file
-    const rawBundle = fs.readFileSync(bundlePath, "latin1");
-    assert.ok(!rawBundle.includes(fakeAnthropicKey), "Anthropic key leaked into bundle!");
-    assert.ok(!rawBundle.includes(fakeAwsKey), "AWS key leaked into bundle!");
-    assert.ok(!rawBundle.includes("MIIEvQIBADANBgkqhkiG9w0"), "PEM key leaked into bundle!");
 
     // 3. Bob imports the bundle into his separate repo (default --context-only: does NOT touch working tree)
     const bobStore = new GitCliStore({ repoRoot: bobRepo });
@@ -137,6 +148,24 @@ test("Cross-user handoff bundle E2E (Alice -> Bob): scrubs secrets, excludes .en
     assert.equal(imp.materialized, false);
     assert.equal(fs.existsSync(path.join(bobRepo, "fix.ts")), false);
 
+    // Unpack and inspect EVERY decompressed Git object reachable from `refs/harness/imported/alice-oom`
+    // to prove zero raw secret bytes survive inside the bundle (not scanning compressed packfile bytes).
+    const objList = execFileSync("git", ["rev-list", "--objects", imp.importedRef], {
+      cwd: bobRepo,
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    assert.ok(objList.length >= 6, "Expected commits, trees, and blobs in imported DAG");
+    for (const line of objList) {
+      const sha = line.split(/\s+/)[0]!;
+      const body = execFileSync("git", ["cat-file", "-p", sha], { cwd: bobRepo, encoding: "utf8" });
+      assert.ok(!body.includes(fakeAnthropicKey), `Anthropic key leaked in Git object ${sha}!`);
+      assert.ok(!body.includes(fakeAwsKey), `AWS key leaked in Git object ${sha}!`);
+      assert.ok(!body.includes("MIIEvQIBADANBgkqhkiG9w0"), `PEM key leaked in Git object ${sha}!`);
+    }
+
     // Bob's host git status stays 100% clean
     const bobStatus = execFileSync("git", ["status", "--porcelain"], { cwd: bobRepo, encoding: "utf8" }).trim();
     assert.equal(bobStatus, "");
@@ -155,6 +184,23 @@ test("Cross-user handoff bundle E2E (Alice -> Bob): scrubs secrets, excludes .en
       hits.some((h) => h.snippet.includes("REDACTED:ANTHROPIC_KEY") || h.snippet.includes("block_size")),
     );
     assert.ok(hits.every((h) => !h.snippet.includes(fakeAnthropicKey)));
+
+    // 4. Verify `--materialize` restores scrubbed fix.ts and NEVER restores .env / tls.key
+    const impMat = importHandoffBundle({
+      store: bobStore,
+      sessions: bobSessions,
+      bundlePath,
+      asSession: "bob-mat",
+      importName: "alice-oom-mat",
+      materializeWorkspace: true,
+    });
+    assert.equal(impMat.materialized, true);
+    assert.equal(fs.existsSync(path.join(bobRepo, "fix.ts")), true);
+    assert.equal(fs.existsSync(path.join(bobRepo, ".env")), false);
+    assert.equal(fs.existsSync(path.join(bobRepo, "tls.key")), false);
+    const materializedFix = fs.readFileSync(path.join(bobRepo, "fix.ts"), "utf8");
+    assert.ok(!materializedFix.includes(fakeAwsKey));
+    assert.match(materializedFix, /REDACTED:AWS_ACCESS_KEY/);
 
     // 4. Compact-only export produces exactly 1 commit
     const compactBundle = `${bundlePath}.compact`;
