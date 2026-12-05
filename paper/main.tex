@@ -209,22 +209,30 @@ This trades away mid-flight peer steering in exchange for an untouched parent pr
 
 \subsection{Exact retrieval of compacted history and gated memory/skills}
 \label{sec:knowledge}
-Persistent project memory and versioned skills reside on dedicated orphan Git branches.
-Every proposed update passes deterministic pre-commit gates that reject leaked API keys, private keys, malformed frontmatter, or oversized files; an optional Git-native \texttt{CollaborationStore} further gates promotions behind structured review verdicts and resolved inline threads (\code{refs/harness/reviews/*} and Git notes) before writing to \code{refs/harness/memory}.
-Each accepted memory commit records a second-parent link to its audited proposal commit and a structured trailer back to the originating session SHA, directly addressing cross-session memory contamination~\citep{karten2026primeagent}.
-Exact retrieval of compacted history (\emph{cold recall}) uses a disposable SQLite FTS5 index over all harness branches.
-This index can be wiped and deterministically rebuilt from Git objects at any time.
+
+\paragraph{Gated memory and skills (Layer 4).}
+Persistent project memory (\code{refs/harness/memory}) and versioned skills (\code{refs/harness/skills}) live on dedicated orphan Git branches.
+Proposed updates pass deterministic pre-commit gates that reject leaked secrets, malformed frontmatter, or oversized files.
+An optional \texttt{CollaborationStore} further gates promotions behind structured review verdicts and resolved inline threads (\code{refs/harness/reviews/*} and Git notes).
+Each accepted commit links to its audited proposal via \texttt{parent2} and records the originating session SHA in commit trailers, directly mitigating cross-session memory contamination~\citep{karten2026primeagent}.
+
+\paragraph{Disposable cold recall.}
+Exact retrieval of compacted or archived history (\emph{cold recall}) is served by a disposable SQLite FTS5 index spanning all harness branches.
+Because Git remains the sole source of truth, the index can be wiped and deterministically rebuilt from Git objects at any time.
 
 \subsection{Cross-user session sharing and secret-scrubbed handoff bundles}
 \label{sec:sharing}
-Because every turn, workspace snapshot, and offloaded output is already an immutable Git object, sharing agent sessions across machines or teammates reduces to standard Git bundle transport rather than a centralized server.
-Before export, \texttt{git-harness share} rewrites a sanitized commit chain onto an ephemeral staging ref: it excludes sensitive dotfiles and key material (\texttt{.env*}, \texttt{*.pem}, \texttt{*.key}, credential files) from workspace trees and deterministically redacts API keys, bearer tokens, passwords, and private keys across canonical turn events, offloaded \code{turn/blobs/*}, and workspace text blobs into correlation-preserving tags (\texttt{[REDACTED:<KIND>:<sha256\_8>]}).
-This regex- and path-based scrubber provides best-effort operational hygiene rather than cryptographic data-loss prevention (custom encodings or binary secrets remain out of scope).
-An optional \texttt{--compact-only} mode collapses the trace into a single scrubbed handoff commit suitable for pull-request attachment, after which \texttt{git bundle create} packages a portable single-file archive and deletes the staging ref.
+Because every turn, workspace snapshot, and offloaded blob is already an immutable Git object, cross-user session sharing reduces to standard Git bundle transport with no central server.
 
-On the receiving side, \texttt{git-harness import} fetches the bundle into an isolated namespace (\code{refs/harness/imported/<name>}) without touching \texttt{HEAD}, user branches, or the working tree unless \texttt{--materialize} is explicitly requested.
-It seeds a fresh working session via a dual-parent handoff anchor: the active prompt receives only a compact summary quarantined as untrusted external context (preventing cross-user prompt injection into pinned system memory), while \texttt{parent2} links the full imported trace so \texttt{RecallIndex} indexes \code{refs/harness/imported/*} for immediate cold search.
-End-to-end cross-repository tests unpack every exported bundle and inspect all decompressed Git objects to verify that raw secret bytes never survive export, excluded key files stay absent even under \texttt{--materialize}, and recipient repositories maintain a clean \texttt{git status}.
+\paragraph{Secret-scrubbed export (\texttt{share}).}
+Before export, \texttt{git-harness share} rewrites a sanitized commit chain onto an ephemeral staging ref: it strips sensitive files (\texttt{.env*}, \texttt{*.pem}, \texttt{*.key}, credential files) from workspace trees and deterministically redacts API keys, bearer tokens, passwords, and private keys across turn events, \code{turn/blobs/*}, and workspace text blobs into correlation-preserving tags (\texttt{[REDACTED:<KIND>:<sha256\_8>]}).
+This regex- and path-based pass provides best-effort operational hygiene rather than cryptographic data-loss prevention (custom encodings and binary secrets remain out of scope).
+An optional \texttt{--compact-only} mode collapses the trace into a single commit for pull-request attachment; \texttt{git bundle create} then writes a portable archive and deletes the staging ref.
+
+\paragraph{Quarantined import (\texttt{import}).}
+On the receiving machine, \texttt{git-harness import} fetches the bundle into \code{refs/harness/imported/<name>} without touching \texttt{HEAD}, user branches, or the working tree unless \texttt{--materialize} is passed.
+A dual-parent handoff anchor seeds the new session: the active prompt receives only a compact summary marked as untrusted external context (preventing prompt injection into pinned memory), while \texttt{parent2} links the full imported trace for immediate \texttt{RecallIndex} search.
+End-to-end tests unpack exported bundles and inspect every decompressed Git object to verify zero leaked secret bytes, absent key files even under \texttt{--materialize}, and a clean recipient \texttt{git status}.
 
 \subsection{Operational lessons for long-horizon runs}
 \label{sec:invariants}
