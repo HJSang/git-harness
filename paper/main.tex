@@ -60,7 +60,7 @@ We present \texttt{git-harness}, an open-source, zero-dependency coding agent ha
 Every turn, workspace snapshot, offloaded tool output, and subagent branch becomes an immutable Git object in an isolated namespace, leaving the host repository untouched.
 This unified store provides coupled conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
 On Terminal-Bench v2.1, \texttt{git-harness} matches Pi across an 89-task sweep with $0.55\%$ median Git overhead, $16\%$ lower mean API cost, and $100\%$ forensic bundle survival.
-A controlled $k = 4$ paired validation across 120 Opus~5.5 trials confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, $p = 1.000$), while a 240-trial four-model matrix maps harness cost and failure modes across five systems.
+A controlled $k = 4$ paired validation across 120 Opus~5.5 trials confirms exact Pass@1 parity with Pi, while a 240-trial four-model matrix maps harness cost and failure modes across five systems.
 The same Git substrate extends naturally to secret-scrubbed cross-user handoff bundles, review-gated continual memory, and single-REPL multimodal workflows.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
