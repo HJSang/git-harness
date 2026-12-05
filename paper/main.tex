@@ -274,7 +274,7 @@ Our evaluation addresses four research questions:
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{RQ1 (Overhead and prefix reuse):} Does native Git plumbing scale to large repositories at low overhead while preserving append-only prompt prefixes on long-horizon tasks?
   \item \textbf{RQ2 (Component ablation):} How do blob offloading, stuck-loop guardrails, and always-on subagent delegation affect latency, cost, and timeouts?
-  \item \textbf{RQ3 (Cross-harness comparison and multi-seed parity):} How do five harness architectures (git-harness, Pi, Prime Agent, Claude Code, Codex) differ in accuracy, Anthropic prompt-cache economics, tool usage, and failure modes across four frontier models, and does parity hold under multi-seed ($k = 4$) variance?
+  \item \textbf{RQ3 (Cross-harness comparison and multi-seed parity):} How do five harness architectures (\texttt{git-harness}, Pi, Prime Agent, Claude Code, Codex) differ in accuracy, Anthropic prompt-cache economics, tool usage, and failure modes across four frontier models, and does parity hold under multi-seed ($k = 4$) variance?
   \item \textbf{RQ4 (Forensic diagnosability):} How do portable Git bundle forensics expose silent wire-protocol failures and enable exact post-mortem reconstruction of multi-agent and compaction DAGs?
 \end{itemize}
 
@@ -330,7 +330,7 @@ Cold recall after three compactions rises from $10\%$ (active context only) to $
 \end{table}
 
 \paragraph{Full 89-task Terminal-Bench v2.1 sweep.}
-We evaluated git-harness against Pi on all 89 Terminal-Bench v2.1 tasks~\citep{merrill2026terminalbench} ($k=1$) using an identical pre-release OpenAI-compatible reasoning endpoint (model identifier redacted), identical timeouts, and identical Harbor sandboxes under a standardized 10:1 reference cache-pricing schedule (Table~\ref{tab:tb21main}, Figures~\ref{fig:kvcache} and~\ref{fig:cost}).
+We evaluated \texttt{git-harness} against Pi on all 89 Terminal-Bench v2.1 tasks~\citep{merrill2026terminalbench} ($k=1$) using an identical pre-release OpenAI-compatible reasoning endpoint (model identifier redacted), identical timeouts, and identical Harbor sandboxes under a standardized 10:1 reference cache-pricing schedule (Table~\ref{tab:tb21main}, Figures~\ref{fig:kvcache} and~\ref{fig:cost}).
 
 \begin{table}[!t]
 \centering
@@ -368,12 +368,10 @@ Portable \texttt{session.bundle} Survival & --- & \textbf{$89/89$ ($100\%$, $42.
 \label{fig:cost}
 \end{figure}
 
-git-harness solves $79/89$ ($88.8\%$) tasks compared to Pi's $76/89$ ($85.4\%$) with zero crashes and one timeout ($+3.4\,\mathrm{pp}$, McNemar exact $p = 0.549$, $7$ vs.\ $4$ discordant pairs; Table~\ref{tab:tb21main}).
-An initial sweep with always-on Turn-0 subagents enabled scored $72/89$ ($80.9\%$); the $79/89$ run reflects a second, tuned configuration with eager Turn-0 subagents disabled (chosen after RQ2) and the persistent \texttt{python\_repl} enabled (used on $19/89$ tasks for $82$ calls).
-Under this setup, git-harness finishes faster than Pi on both median ($68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$) and mean ($194.6\,\mathrm{s}$ vs.\ $231.2\,\mathrm{s}$) duration.
-It lowers mean API spend by $15.8\%$ ($\$0.238$ vs.\ $\$0.282$; total $\$21.16$ vs.\ $\$25.14$), while median per-task cost is slightly higher ($\$0.150$ vs.\ $\$0.141$).
-Live KV-cache hit rates are statistically indistinguishable from Pi ($88.72\%$ vs.\ $87.39\%$ median, Wilcoxon $p = 0.525$; $94.08\%$ vs.\ $93.71\%$ weighted), consistent with treating append-only prefixes as a structural property of the harness, not a measured hit-rate advantage over Pi on this endpoint.
-Git checkpointing adds only $0.55\%$ median wall time, and all $89/89$ trials export valid bundles ($42.5\,\mathrm{KB}$ median) even across timeouts.
+\texttt{git-harness} matches Pi on Pass@1 ($79/89$ vs.\ $76/89$, McNemar exact $p = 0.549$) with zero crashes and one timeout (Table~\ref{tab:tb21main}).
+An initial sweep with always-on Turn-0 subagents scored $72/89$; the $79/89$ run reflects disabling eager Turn-0 subagents (motivated by RQ2) and enabling \texttt{python\_repl} (invoked on $19/89$ tasks for $82$ calls).
+Mean API spend drops by $15.8\%$ ($\$21.16$ vs.\ $\$25.14$ total) driven by fewer long-tail timeouts, while median per-task cost is slightly higher ($\$0.150$ vs.\ $\$0.141$).
+Live KV-cache hit rates are statistically indistinguishable from Pi (Wilcoxon $p = 0.525$), confirming append-only prefixes as a structural property rather than a hit-rate advantage over Pi on this endpoint, while Git checkpointing adds only $0.55\%$ median wall time and achieves $100\%$ portable bundle survival.
 
 \subsection{RQ2: Component ablation (15 feature-active tasks)}
 \label{sec:rq2}
@@ -412,21 +410,21 @@ Disabling stuck-loop guardrails raised mean duration by $34\%$ and coincided wit
 Disabling always-on subagents moved the opposite way.
 Keeping only the Git core lifted Pass@1 from $11/15$ to $14/15$ with zero timeouts, raised weighted KV-cache hit rate to $97.8\%$, and cut median per-task cost by $55\%$ ($\$0.442$ to $\$0.201$).
 This echoes Prime Agent's observation that current models struggle to decide when to spawn subagents~\citep{karten2026primeagent}.
-We therefore ran git-harness with subagents disabled by default in RQ3.
+We therefore ran \texttt{git-harness} with subagents disabled by default in RQ3.
 
 \subsection{RQ3: Multi-model and cross-harness comparison}
 \label{sec:rq3-matrix}
 
 To test how harness designs interact across model families~\citep{zhang2026disclose,guo2026survey}, we evaluated five harnesses across four frontier models.
 Four harnesses ran per model ($240$ matrix trials) on the same 15 Terminal-Bench v2.1 tasks in isolated Docker containers at high reasoning effort.
-git-harness, Pi, and Prime Agent ran across all four models; Claude Code ran on Opus 5.5 and Fable 5.2; and Codex ran on self-hosted DeepSeek v4.1 and GLM 5.3.
+\texttt{git-harness}, Pi, and Prime Agent ran across all four models; Claude Code ran on Opus 5.5 and Fable 5.2; and Codex ran on self-hosted DeepSeek v4.1 and GLM 5.3.
 We parsed all token and cost metrics directly from raw agent session logs.
 Harbor's summary file undercounts Claude Code streaming output tokens by $48\times\text{--}62\times$ and zeroes usage fields on timeouts, omitting $\$19.97$ across the initial matrix ($22.4\%$ of the initial $\$89.15$ Anthropic spend, or $16.5\%$ of the $\$121.34$ total in Table~\ref{tab:matrix} after the Anthropic \texttt{git-harness} re-run).
 Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this matrix tests cross-model parity, cost behavior, and failure modes rather than fine-grained Pass@1 rankings.
 
 \begin{table}[!t]
 \centering
-\caption{Four-model evaluation across five harnesses (four per model, $16$ cells $\times 15 = 240$ matrix trials, plus $31$ wire-protocol validation trials and $30$ latest-runtime Anthropic trials) on 15 hard Terminal-Bench v2.1 tasks. \textbf{TO}: container timeouts; \textbf{Med Dur}: median wall time. Anthropic dollar costs use effective unit rates inferred from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write; see Limitations).}
+\caption{Four-model evaluation across five harnesses ($16$ cells $\times 15 = 240$ matrix trials) on 15 hard Terminal-Bench v2.1 tasks. \textbf{TO}: container timeouts; \textbf{Med Dur}: median wall time. Anthropic dollar costs use effective unit rates inferred from \texttt{claude-code}'s cumulative \texttt{modelUsage} ledger (Opus 5.5: $\$4/\$20/\$0.20/\$5$; Fable 5.2: $\$8/\$40/\$0.20/\$10$ per 1M fresh-in/out/cache-read/cache-write; see Limitations).}
 \label{tab:matrix}
 \small
 \begin{tabular}{@{}llcccr@{}}
@@ -440,7 +438,7 @@ Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this ma
   & \texttt{claude-code}        & $13/15$ ($86.7\%$)          & \textbf{$0$} & $264\,\mathrm{s}$ & $\$7.88$ ($\$0.61$) \\
 \midrule
 \multirow{4}{*}{Claude Fable 5.2}
-  & \texttt{git-harness}        & $13/15$ ($86.7\%$)          & \textbf{$0$} & $849\,\mathrm{s}$ & $\$30.69$ ($\$2.36$) \\
+  & \texttt{git-harness}        & $13/15$ ($86.7\%$)$^\dagger$ & \textbf{$0$} & $849\,\mathrm{s}$ & $\$30.69$ ($\$2.36$) \\
   & \texttt{claude-code}        & \textbf{$14/15$ ($93.3\%$)} & $1$          & \textbf{$271\,\mathrm{s}$} & $\$22.54$ ($\$1.61$) \\
   & \texttt{prime-agent 0.10.5} & $12/15$ ($80.0\%$)          & \textbf{$0$} & $297\,\mathrm{s}$ & \textbf{$\$17.83$ ($\$1.49$)} \\
   & \texttt{pi 1.7.0}           & $12/15$ ($80.0\%$)          & $2^*$        & $382\,\mathrm{s}$ & $\$22.35$ ($\$1.86$) \\
@@ -476,41 +474,11 @@ Because each cell covers $n = 15$ tasks ($1$ task $= 6.7\,\mathrm{pp}$), this ma
 \label{fig:anth-cost}
 \end{figure}
 
-\paragraph{Anthropic prompt-cache behavior and cost per pass.}
-Across 120 Anthropic trials (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}), raw session logs show all four harnesses achieving $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates.
-Because cached input reads cost roughly two orders of magnitude less than output tokens, output and thinking volume drives almost all spend ($r = 0.976$ on price-normalized cost).
-Initial prompt size has negligible effect ($r = 0.027$), even though Claude Code ($17.6\mathrm{K}\text{--}19.0\mathrm{K}$ median Turn-0 tokens) and Prime Agent ($13.3\mathrm{K}\text{--}13.4\mathrm{K}$) start with $6\times\text{--}9\times$ larger Turn-0 prompts than git-harness ($2.3\mathrm{K}$) and Pi ($2.8\mathrm{K}$).
-Note that the Anthropic git-harness cells in Table~\ref{tab:matrix} reflect a re-run on our newer runtime (\texttt{--python-repl} and \texttt{--step-timeout-sec 300}), whereas the other harnesses kept their single initial matrix run.
-In cost per pass, git-harness trades higher output volume for solving harder tasks.
-On Opus 5.5, git-harness reaches $14/15$ ($93.3\%$) at $\$0.60$/pass and is the only harness to solve \code{filter-js-from-html}.
-That cost per pass sits slightly below Claude Code ($\$0.61$) and above Prime Agent ($\$0.54$) and Pi ($\$0.39$).
-On Fable 5.2, git-harness solves $13/15$ with zero timeouts, including \code{filter-js-from-html} for $\$2.36$.
-Its average cost per pass on Fable 5.2 is $\$2.36$, the highest of the four harnesses (Prime Agent $\$1.49$, Claude Code $\$1.61$, Pi $\$1.86$), and its median duration ($849\,\mathrm{s}$) is roughly $3\times$ that of Claude Code ($271\,\mathrm{s}$) and Prime Agent ($297\,\mathrm{s}$).
-Longer extended-thinking traces and more turns ($14.0$ median steps in raw logs vs.\ $7.0$ for Pi and $8.0$ for Claude Code) explain both the extra spend and wall time; \code{sam-cell-seg} alone used $200.5\mathrm{K}$ output tokens ($\$8.84$).
-
-\paragraph{Tool usage patterns.}
-Even with 12--22 registered tools in Claude Code, Anthropic models routed $81\%\text{--}91\%$ of calls through \texttt{Bash}.
-They never called \texttt{Grep}, \texttt{Glob}, \texttt{Agent}, or \texttt{TodoWrite}.
-Similarly, Prime Agent routed $98.7\%$ of calls through its persistent Python REPL and made zero recursive subagent (\texttt{rlm.spawn}) or online refinement (\texttt{refine.run}) calls across inspected trials.
-Its strong results on GLM 5.3 ($8/15$) and DeepSeek v4.1 ($10/15$) come from stateful in-memory Python execution, not recursive subagent calls.
-
-\paragraph{Provider API vs.\ first-party safeguards.}
-On \code{feal-linear-cryptanalysis} ($n = 1$ task), all $6/6$ third-party API runs across Opus 5.5 and Fable 5.2 (git-harness, Pi, Prime Agent) terminated at Step~2.
-Anthropic's Cyber Safeguards refused each run right after reading \texttt{feal.c}, whereas both first-party Claude Code runs proceeded and passed (Appendix~\ref{app:traces}, Case Study B).
-Although observed on one task, this shows that provider safety policies can treat first-party and API clients differently on security-adjacent benchmarks (in our $k = 4$ follow-up below, git-harness passed $1/4$ on this task while Pi passed $0/4$, indicating the API refusal is stochastic rather than strictly deterministic).
-
-\paragraph{Per-harness failure modes.}
-Each harness showed recurring failure modes across models.
-Codex suffered edit-and-test oscillation timeouts, including $127$ consecutive edits to one file on \code{make-mips-interpreter} and $113$ repeated test runs on \code{filter-js-from-html}.
-Pi stalled inside blocking synchronous shell calls ($1{,}847\,\mathrm{s}$ on \code{regex-chess}).
-Prime Agent deadlocked for $3{,}148\,\mathrm{s}$ on leaked async shell handles \emph{after} already passing the task's tests (Appendix~\ref{app:traces}, Case Study C).
-git-harness exported valid bundles on all $60/60$ runs at $0.35\%$ mean Git overhead ($0.12\%$ excluding one nested \texttt{git clone} cache outlier).
-
 \paragraph{Multi-seed validation ($k = 4$, $120$ paired Opus 5.5 trials).}
 To test whether single-seed parity holds under multi-seed variance, we ran $k = 4$ independent attempts per task on the exact $15$-task hard slice ($60$ trials per harness, $120$ total) for \texttt{git-harness} (\texttt{--no-subagents --python-repl}) and Pi on Claude Opus~5.5 (Table~\ref{tab:multiseed}).
 Both harnesses achieved identical Pass@1 ($50/60 = 83.3\%$; $10{,}000$-resample task-level cluster-bootstrap $95\%$ CI $[66.7\%, 96.7\%]$ for \texttt{git-harness} vs.\ $[65.0\%, 100.0\%]$ for Pi; paired $\Delta = 0.0\,\mathrm{pp}$, $95\%$ CI $[-6.7, +6.7]\,\mathrm{pp}$, exact paired sign-flip permutation $p = 1.000$) and identical Pass@4 ($14/15 = 93.3\%$).
 On strict consistency ($\text{Pass}^4$, tasks passing all $4/4$ seeds), Pi achieved $12/15$ ($80.0\%$) and \texttt{git-harness} achieved $11/15$ ($73.3\%$), with all $11$ of \texttt{git-harness}'s $4/4$ tasks also passing $4/4$ on Pi (differing only on \code{sanitize-git-repo}, $3/4$ vs.\ $4/4$).
-\texttt{git-harness} exported $60/60$ ($100\%$) valid Git bundles (including its single timeout trial), while emitting $28.6\%$ more mean output tokens ($13.5\mathrm{K}$ vs.\ $10.5\mathrm{K}$) and taking slightly longer ($171.7\,\mathrm{s}$ vs.\ $149.8\,\mathrm{s}$ median), implying higher per-trial Anthropic spend under Section~\ref{sec:rq3-matrix}'s output-dominated cost model.
+\texttt{git-harness} exported $60/60$ ($100\%$) valid Git bundles (including its single timeout trial), while emitting $28.6\%$ more mean output tokens ($13.5\mathrm{K}$ vs.\ $10.5\mathrm{K}$) and taking slightly longer ($171.7\,\mathrm{s}$ vs.\ $149.8\,\mathrm{s}$ median), implying higher per-trial Anthropic spend under the output-dominated cost model below.
 
 \begin{table}[!ht]
 \centering
@@ -528,19 +496,32 @@ On strict consistency ($\text{Pass}^4$, tasks passing all $4/4$ seeds), Pi achie
 \end{tabular}}
 \end{table}
 
+\paragraph{Anthropic prompt-cache behavior and cost per pass.}
+Across the 120 Anthropic matrix trials (Table~\ref{tab:matrix}, Figures~\ref{fig:matrix-ab} and~\ref{fig:anth-cost}), all four harnesses achieved $89.0\%\text{--}93.2\%$ weighted prompt-cache hit rates.
+Because cached reads cost $100\times\text{--}200\times$ less than output tokens, output and thinking volume drives almost all spend ($r = 0.976$ on price-normalized cost), whereas Turn-0 prompt size has negligible impact ($r = 0.027$) even though Claude Code ($17.6\mathrm{K}\text{--}19.0\mathrm{K}$) and Prime Agent ($13.3\mathrm{K}\text{--}13.4\mathrm{K}$) start with $6\times\text{--}9\times$ larger prompts than \texttt{git-harness} ($2.3\mathrm{K}$) and Pi ($2.8\mathrm{K}$).
+On Fable~5.2, \texttt{git-harness} solves $13/15$ with zero timeouts (including \code{filter-js-from-html}), but incurs the highest spend per pass ($\$2.36$) and median wall time ($849\,\mathrm{s}$) due to longer extended-thinking traces and more steps ($14.0$ median vs.\ $7.0$ for Pi and $8.0$ for Claude Code; \code{sam-cell-seg} alone emitted $200.5\mathrm{K}$ output tokens, $\$8.84$).
+
+\paragraph{Tool usage patterns.}
+Even with 12--22 registered tools in Claude Code, Anthropic models routed $81\%\text{--}91\%$ of calls through \texttt{Bash} and never called \texttt{Grep}, \texttt{Glob}, \texttt{Agent}, or \texttt{TodoWrite}.
+Similarly, Prime Agent routed $98.7\%$ of calls through its persistent Python REPL and made zero recursive subagent (\texttt{rlm.spawn}) or online refinement (\texttt{refine.run}) calls across inspected trials, indicating its strong open-model scores come from stateful Python execution rather than recursive subagents.
+
+\paragraph{Provider API vs.\ first-party safeguards.}
+On \code{feal-linear-cryptanalysis} ($n = 1$ task), all $6/6$ third-party API runs across Opus~5.5 and Fable~5.2 (\texttt{git-harness}, Pi, Prime Agent) terminated at Step~2 under Anthropic's Cyber Safeguards refusal right after reading \texttt{feal.c}, whereas both first-party Claude Code runs proceeded and passed (Appendix~\ref{app:traces}, Case Study B).
+In our $k = 4$ follow-up above, \texttt{git-harness} passed $1/4$ on this task while Pi passed $0/4$, indicating the API refusal is stochastic rather than strictly deterministic.
+
+\paragraph{Per-harness failure modes.}
+Each harness showed recurring failure modes across models: Codex suffered edit-and-test oscillation timeouts ($127$ consecutive edits on \code{make-mips-interpreter}; $113$ repeated test runs on \code{filter-js-from-html}); Pi stalled inside blocking synchronous shell calls ($1{,}847\,\mathrm{s}$ on \code{regex-chess}); and Prime Agent deadlocked for $3{,}148\,\mathrm{s}$ on leaked async shell handles \emph{after} already passing the tests (Appendix~\ref{app:traces}, Case Study C).
+Across all $60/60$ matrix runs ($4$ models $\times 15$ tasks), \texttt{git-harness} exported valid bundles at $0.35\%$ mean Git overhead ($0.12\%$ excluding one nested \texttt{git clone} cache outlier).
+
 \subsection{RQ4: Forensic diagnosability and unpacked DAGs}
 \label{sec:rq4}
 
 \paragraph{Before-after debugging deltas (Figure~\ref{fig:matrix-ab}b).}
-Auditing portable bundles and per-step profiles across our four models turned up three wire-protocol bugs in earlier git-harness runs.
-These are before-after bug fixes on our own harness, and on DeepSeek v4.1 two fixes shipped together.
-They are practical debugging lessons, not single-factor controlled ablations.
-First, dropping prior reasoning traces on DeepSeek v4.1 forced the model to re-derive state every turn and dropped Pass@1 to $6/15$ with $5$ timeouts.
-Echoing prior reasoning and capping inline images at $4$ per compaction window lifted Pass@1 to $12/15$ and cut total output tokens by $14.4\%$.
-On \code{video-processing}, bounding inline PNG frames also resolved a decode collapse caused by $30\text{--}57$ repeated images.
-Second, capping Anthropic adaptive-thinking models at $16\mathrm{K}$ output tokens with forgiving \texttt{write} coercion caused truncated writes to fail silently.
-This bug dropped Fable 5.2 from $13/15$ to $10/15$ and trapped Opus 5.5 on \code{make-mips-interpreter} in an $11$-turn empty-write loop ($180.2\mathrm{K}$ loop tokens; $223\mathrm{K}$ tokens and $\$4.81$ total) before timeout.
-Raising the streaming ceiling and rejecting missing \texttt{write} content solved \code{make-mips-interpreter} in $551\,\mathrm{s}$ for $\$1.53$ (Appendix~\ref{app:traces}, Case Study A) and lifted Opus 5.5 from $12/15$ ($80.0\%$) to $13/15$ ($86.7\%$) in Figure~\ref{fig:matrix-ab}b. Adding \texttt{python\_repl} and the step watchdog later lifted Opus 5.5 to $14/15$ ($93.3\%$) in Table~\ref{tab:matrix}.
+Auditing portable bundles and per-step profiles across our four models exposed three wire-protocol bugs in earlier \texttt{git-harness} runs (practical debugging lessons rather than single-factor controlled ablations):
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Reasoning echo \& image cap (DeepSeek v4.1):} Dropping prior reasoning traces forced the model to re-derive state every turn ($6/15$ Pass@1, $5$ timeouts). Echoing prior reasoning and capping inline images at $4$ per compaction window lifted Pass@1 to $12/15$, cut output tokens by $14.4\%$, and resolved a decode collapse on \code{video-processing} caused by $30\text{--}57$ repeated PNG frames.
+  \item \textbf{Streaming output cap \& strict \texttt{write} validation (Anthropic):} Capping adaptive-thinking models at $16\mathrm{K}$ output tokens with forgiving \texttt{write} coercion caused truncated writes to silently write $0$ bytes, dropping Fable~5.2 from $13/15$ to $10/15$ and trapping Opus~5.5 on \code{make-mips-interpreter} in an $11$-turn empty-write loop ($223\mathrm{K}$ tokens, $\$4.81$). Raising the streaming ceiling and rejecting missing \texttt{write} content solved \code{make-mips-interpreter} in $551\,\mathrm{s}$ for $\$1.53$ (Appendix~\ref{app:traces}, Case Study A) and lifted Opus~5.5 from $12/15$ to $13/15$ in Figure~\ref{fig:matrix-ab}b (and later to $14/15$ in Table~\ref{tab:matrix} after adding \texttt{python\_repl} and the step watchdog).
+\end{itemize}
 
 \paragraph{Unpacked DAG case studies.}
 Appendix~\ref{app:traces} reproduces unpacked commit graphs from \texttt{session.bundle} alongside cross-harness side-by-side forensics.
