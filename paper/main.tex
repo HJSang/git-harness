@@ -79,11 +79,13 @@ Rewinding files without rewinding conversation triggers hallucinated edits, whil
 Dropping failed subagents destroys diagnostic traces, and writing unvalidated notes into mutable folders enables cross-session memory poisoning~\citep{karten2026primeagent}.
 
 Every one of those five subsystems is already a special case of Git's content-addressed object model.
-We therefore introduce \texttt{git-harness}, a zero-dependency TypeScript harness built directly on Git's native plumbing (Figure~\ref{fig:architecture}).
-Private shadow indices commit conversation events and working trees together into isolated Git namespaces without touching \texttt{git status} or user branches.
-Because turn commits are immutable and prompt construction walks only first-parent links, second-parent subagent merges preserve worker history while keeping the parent prefix byte-identical for KV-cache reuse.
-Oversized tool outputs offload to content-addressed Git blobs attached to the turn tree, while compacted history stays verbatim searchable through a disposable SQLite Full-Text Search 5 (FTS5) index.
-Every run also exports a portable Git bundle that survives even hard timeouts.
+We therefore introduce \texttt{git-harness}, a zero-dependency TypeScript harness built directly on Git's native plumbing (Figure~\ref{fig:architecture}):
+\begin{itemize}[leftmargin=*,nosep]
+  \item \textbf{Isolated shadow commits:} Private shadow indices commit conversation events and working trees together into isolated Git namespaces without touching \texttt{git status} or user branches.
+  \item \textbf{Prefix-invariant history \& merges:} Immutable turn commits and first-parent prompt projection let second-parent subagent merges preserve worker history while keeping the parent prefix byte-identical for KV-cache reuse.
+  \item \textbf{Lossless offloading \& cold recall:} Oversized tool outputs offload to content-addressed Git blobs attached to the turn tree, while compacted history stays verbatim searchable through a disposable SQLite Full-Text Search 5 (FTS5) index.
+  \item \textbf{Timeout-proof portability:} Every run exports a single-file Git bundle that survives even hard timeouts.
+\end{itemize}
 
 \begin{table}[!t]
 \centering
