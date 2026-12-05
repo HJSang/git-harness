@@ -119,33 +119,27 @@ In short, native Git plumbing adds negligible runtime overhead ($0.55\%$ median)
 \label{sec:architecture}
 % ======================================================================
 
-Figure~\ref{fig:architecture} shows the six-layer architecture of git-harness.
-Lower layers own Git storage and session commit graphs (\S\ref{sec:arch-overview}--\ref{sec:git-core}); middle layers execute tools, offload blobs, and coordinate worktree subagents (\S\ref{sec:runtime-orch}); upper layers handle cold search, gated memory, secret-scrubbed session sharing, and operational guardrails (\S\ref{sec:knowledge}--\ref{sec:invariants}).
+Figure~\ref{fig:architecture} illustrates the six-layer acyclic architecture of \texttt{git-harness}: lower layers own Git storage and session commit graphs (\S\ref{sec:arch-overview}--\ref{sec:git-core}), middle layers execute tools, offload blobs, and coordinate worktree subagents (\S\ref{sec:runtime-orch}), and upper layers handle cold recall, gated memory, cross-user session sharing, and operational guardrails (\S\ref{sec:knowledge}--\ref{sec:invariants}).
 
 \begin{figure}[!t]
 \centering
 \includegraphics[width=\linewidth]{fig_architecture.pdf}
-\caption{\textbf{Six-layer acyclic architecture of git-harness.} Layers~0--1 ground every session turn and workspace snapshot in Git plumbing, while Layers~3--4 attach to the minimal four-tool Layer~2 runtime exclusively through narrow tool and hook interfaces, keeping initial prompt overhead compact without polluting the host repository.}
+\caption{\textbf{Six-layer acyclic architecture of \texttt{git-harness}.} Layers~0--1 ground every session turn and workspace snapshot in Git plumbing, while Layers~3--4 attach to the minimal four-tool Layer~2 runtime exclusively through narrow tool and hook interfaces, keeping initial prompt overhead compact without polluting the host repository.}
 \label{fig:architecture}
 \end{figure}
 
 \subsection{Six-layer acyclic architecture}
 \label{sec:arch-overview}
-git-harness is organized into six strictly acyclic layers where lower layers never import higher ones.
-Layer~0 handles Git object storage, Layer~1 manages session DAGs and prompt projection, and Layer~2 runs the core tool loop and hooks.
-Layer~3 coordinates worktree subagents, Layer~4 provides cold-recall search and versioned memory, and Layer~5 exposes CLI and RPC surfaces.
-Layers~3 and~4 attach to Layer~2 only through narrow tool and hook interfaces.
-This separation keeps the default prompt compact when optional features are disabled.
-The runtime has zero npm dependencies and runs natively on Node.js.
-It uses built-in SQLite for disposable search indexing and system \texttt{git} for all persistent storage.
+\texttt{git-harness} is organized into six strictly acyclic layers where lower layers never import higher ones (Figure~\ref{fig:architecture}).
+Layers~3 (Subagents) and~4 (Knowledge, Review \& Safety) attach to Layer~2 (Agent Runtime) exclusively through narrow tool and hook interfaces, keeping the default Turn-0 prompt compact when optional features are disabled.
+The runtime has zero npm dependencies and runs natively on Node.js, using built-in SQLite for disposable search indexing and system \texttt{git} for all persistent storage.
 
 \subsection{Mapping agent state onto Git's object model}
 \label{sec:state-hierarchy}
-A single LLM call conditions only on fixed weights and its active prompt window.
-Everything else lives outside the model.
-git-harness maps each external state tier directly onto a native Git primitive (Figure~\ref{fig:state-hierarchy}):
+A single LLM call conditions only on fixed weights and its active prompt window; everything else lives outside the model.
+\texttt{git-harness} maps each external state tier directly onto a native Git primitive (Figure~\ref{fig:state-hierarchy}):
 \begin{itemize}[leftmargin=*,nosep]
-  \item \textbf{Blobs (oversized tool outputs):} Large outputs go straight to Git's object database. The active prompt receives only a short preview and a blob pointer.
+  \item \textbf{Blobs (oversized tool outputs):} Large outputs go straight to Git's object database and attach under \code{turn/blobs/<sha>}. The active prompt receives only a short preview and a blob pointer.
   \item \textbf{Trees (private workspace snapshots):} Each mutating turn captures the working directory through a private shadow index. The user's staging area and branches remain untouched.
   \item \textbf{Commits and Refs (sessions, subagents, memory, skills):} Conversation events and workspace trees share one immutable commit on isolated refs. Model-agnostic trailers allow swapping adapters mid-session.
   \item \textbf{Second parents, Notes, and Bundles (provenance and portability):} Dual-parent merges link compacted or delegated history without polluting the first-parent spine. Git notes store verification verdicts, and a disposable SQLite FTS5 index rebuilds cold search directly from Git objects.
@@ -158,7 +152,7 @@ git-harness maps each external state tier directly onto a native Git primitive (
 \label{fig:state-hierarchy}
 \end{figure}
 
-\subsection{Shadow-index plumbing, atomic DAG, and append-only prefixes}
+\subsection{Shadow-index plumbing, coupled session DAG, and append-only prefixes}
 \label{sec:git-core}
 \paragraph{Private shadow index (Layer 0).}
 Standard Git commands mutate \texttt{.git/index} and \texttt{HEAD}, colliding with user staging areas and branches.
@@ -167,7 +161,7 @@ It runs \texttt{git add -A} and \texttt{git write-tree} into that shadow index w
 For non-Git workspaces such as containerized benchmarks, detached \texttt{--git-dir} mode provides full versioning with zero \texttt{.git} footprint, guards against nested unborn \texttt{.git} directories, and auto-excludes compiled artifacts, VM disk images, and files over $25\,\mathrm{MiB}$ (host repositories instead rely on their own \texttt{.gitignore}).
 On read-only steps, Layer~0 skips workspace hashing and reuses the parent commit's tree SHA in $3\text{--}8\,\mathrm{ms}$.
 
-\paragraph{Atomic session commits (Layer 1).}
+\paragraph{Coupled session commits (Layer 1).}
 Each turn commit stores the turn's events, state metadata, any offloaded tool-output blobs under \code{turn/blobs/<sha>}, the exact post-step working tree, and an optional summary on compaction or subagent merges.
 Structured Git trailers record the model name, token counts, cache hits, and workspace tree SHA.
 Because conversation and tracked files share one immutable commit, rewinding to any commit SHA restores both in lockstep while keeping the discarded path on an abandoned branch (rewind is logically coupled rather than POSIX crash-atomic and does not roll back \texttt{.gitignore}-excluded build artifacts).
@@ -236,26 +230,25 @@ End-to-end tests unpack exported bundles and inspect every decompressed Git obje
 
 \subsection{Operational lessons for long-horizon runs}
 \label{sec:invariants}
-Running git-harness across hundreds of long-horizon tasks revealed four practical engineering lessons enforced across Layers~1--5:
+Running \texttt{git-harness} across hundreds of long-horizon tasks revealed four practical engineering lessons enforced across Layers~1--5:
 
 \begin{lesson}[Graceful Synthesis Handoff on Step Budget]
 Action step budgets should be decoupled from final handoff synthesis.
 When an agent hits its step limit mid-tool-loop, hard-stopping discards verified findings in favor of pre-tool narration.
-git-harness instead runs one final tool-disabled synthesis call, commits it to the branch, and reports the step-limit stop reason explicitly.
+\texttt{git-harness} instead runs one final tool-disabled synthesis call, commits it to the branch, and reports the step-limit stop reason explicitly.
 \end{lesson}
 
 \begin{lesson}[Complete Cold-Storage Indexing]
 Archiving or rewinding removes a branch from active first-parent projection, never from cold search.
-The FTS5 index covers active sessions, subagents, archived and abandoned branches, and memory.
+The FTS5 index covers active sessions, subagents, archived and abandoned branches, imported handoffs, and memory.
 Before each recall query, it checks a fingerprint of current harness ref tips and rebuilds only when a ref has changed.
 \end{lesson}
 
 \begin{lesson}[Monotonic Oscillation Guardrails and Timeout Forensics]
 A sliding-window churn detector that fires on multiples of $k$ silently stalls once edits fill window $W$ with $W \bmod k \neq 0$.
 For example, $W = 10$ and $k = 3$ saturate at count $10$ and never hit $12$.
-Our stuck-loop hook pairs sliding-window density with a monotonic per-path edit counter plus step-budget and wall-clock notices.
-It also gates subagent recovery hints on whether subagents are enabled.
-To preserve forensics on hard timeouts, git-harness atomically refreshes its Git bundle on commit~1, every 10 commits, compaction, \texttt{SIGTERM}, and exit.
+Our stuck-loop hook pairs sliding-window density with a monotonic per-path edit counter plus step-budget and wall-clock notices, gating subagent recovery hints on whether subagents are enabled.
+To preserve forensics on hard timeouts, \texttt{git-harness} refreshes its Git bundle on commit~1, every 10 commits, compaction, \texttt{SIGTERM}, and exit.
 \end{lesson}
 
 \begin{lesson}[Wire-Protocol Fidelity and Prefix-Invariant Image Bounding]
@@ -537,16 +530,14 @@ At Step~224, a dual-parent compaction anchor (\texttt{c5a8756c}) drops active co
 
 \paragraph{Coding agent harnesses and harness engineering.}
 SWE-agent~\citep{yang2024sweagent} formalized Agent-Computer Interfaces (ACIs), while OpenHands~\citep{wang2024openhands,openhands2025sdk} introduced a modular event-stream runtime and SDK.
-Recent empirical work treats harness engineering as its own discipline~\citep{barbaste2026harness,ning2026codeasharness,guo2026survey}.
-Controlled factorials show that harness variance can exceed model variance by $7.8\times$~\citep{zhang2026disclose}, while longitudinal studies quantify how harness changes shift accuracy on fixed models~\citep{sghaier2026dontblame}.
-Several recent systems also explore automated harness synthesis~\citep{lou2026autoharness,lee2026metaharness,lin2026agenticharness}.
-Concurrently, \textbf{Freehand}~\citep{zeng2026freehand} applies the Bitter Lesson to agent harnesses, showing that stripping preset workflows and specialized tool suites down to a self-timed shell, a per-turn resource meter, and an editable \texttt{transcript.json} outperforms heavier first-party harnesses on frontier models at lower cost.
-Our findings independently echo this minimal-core lesson (disabling eager subagents in RQ2 and single-REPL execution in Appendix~\ref{app:rlm-continual}), while grounding the runtime in native Git plumbing: git-harness adopts model-chosen shell timeouts, a prefix-invariant per-turn resource meter, and model-triggered subtask compaction while replacing destructive \texttt{transcript.json} edits with lossless dual-parent Git compaction anchors, atomic workspace rewind, and secret-scrubbed handoff bundles.
-Architecturally, \textbf{Prime Agent}~\citep{karten2026primeagent} is closest to our work.
-It combines a persistent IPython REPL (RLM abstraction), async recursive subagents over live message queues, and a typed Continual Harness on custom disk persistence.
-Prime Agent prioritizes programmatic expressivity and live messaging, while noting open issues with irreversible actions and contaminated online skill updates.
-git-harness instead prioritizes a minimal, zero-dependency Git storage layer with atomic chat-and-file rewind, boundary-only branch merges, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}).
-We adopt Prime Agent's persistent Python REPL pattern as an optional Layer~2 tool while keeping all state, orchestration, and provenance strictly Git-native.
+Recent empirical work treats harness engineering as its own discipline~\citep{barbaste2026harness,ning2026codeasharness,guo2026survey}: controlled factorials show harness variance can exceed model variance by $7.8\times$~\citep{zhang2026disclose}, longitudinal studies track how harness edits shift fixed-model accuracy~\citep{sghaier2026dontblame}, and recent systems explore automated harness synthesis~\citep{lou2026autoharness,lee2026metaharness,lin2026agenticharness}.
+Concurrently, \textbf{Freehand}~\citep{zeng2026freehand} applies the Bitter Lesson to agent harnesses, stripping preset workflows down to a self-timed shell, a per-turn resource meter, and an editable \texttt{transcript.json}.
+Our findings independently echo this minimal-core lesson (RQ2 and Appendix~\ref{app:rlm-continual}), while grounding the runtime in native Git plumbing: \texttt{git-harness} supports Freehand-inspired shell timeouts, a prefix-invariant resource meter, and model-triggered compaction (\S\ref{sec:runtime-orch}) while replacing destructive \texttt{transcript.json} edits with lossless dual-parent Git compaction anchors, coupled workspace rewind, and secret-scrubbed handoff bundles.
+
+\paragraph{Comparison with Prime Agent.}
+Architecturally, \textbf{Prime Agent}~\citep{karten2026primeagent} is closest to our work, pairing a persistent IPython REPL (RLM abstraction) with async recursive subagents over live message queues and a typed Continual Harness on custom disk persistence.
+Prime Agent prioritizes programmatic expressivity and live messaging while noting open issues with irreversible actions and contaminated online skill updates.
+\texttt{git-harness} instead prioritizes a minimal, zero-dependency Git storage layer with coupled chat-and-file rewind, boundary-only branch merges, deterministic pre-commit gates, and append-only prompt prefixes (Table~\ref{tab:compare}), adopting Prime Agent's persistent Python REPL as an optional Layer~2 tool while keeping all state, orchestration, and provenance strictly Git-native.
 
 \begin{table}[!t]
 \centering
@@ -578,20 +569,20 @@ Building directly on Git's object database couples conversation and tracked file
 Git Context Controller (GCC)~\citep{wu2025gcc} models agent memory using Git metaphors (\texttt{COMMIT}, \texttt{BRANCH}, \texttt{MERGE}) inside a custom \texttt{.GCC/} markdown directory.
 EvoGit~\citep{evogit2025} coordinates decentralized code evolution through a Git phylogenetic graph.
 Concurrently, \citet{yang2026githarness} propose a pluggable Git-style working-memory layer (also named GitHarness) that uses an RL-trained Git Agent to track perpetual user requirement shifts and branch from semantically compatible historical states on MTAgentBench.
-Whereas their focus is RL-guided requirement tracking and selective state restoration across evolving user objectives, git-harness executes directly on Git's native object database, private shadow indices, linked worktrees, and notes with no policy training---unifying sessions, workspace snapshots, blob offloading, subagents, memory, and skills without touching user branches.
+Whereas their focus is RL-guided requirement tracking and selective state restoration across evolving user objectives, \texttt{git-harness} executes directly on Git's native object database, private shadow indices, linked worktrees, and notes with no policy training---unifying sessions, workspace snapshots, blob offloading, subagents, memory, and skills without touching user branches.
 
 \paragraph{Context compression and KV-cache economics.}
 ACE~\citep{zhang2026ace} evolves itemized context playbooks to prevent context collapse, while Lindenbauer et al.~\citep{lindenbauer2025complexity} show that observation masking matches LLM summarization at lower cost.
-git-harness's blob offloading pairs observation masking with content-addressed retrieval.
-First-parent projection keeps prompt prefixes append-only purely at the harness layer across any provider that supports prefix caching.
+\texttt{git-harness}'s blob offloading pairs observation masking with content-addressed retrieval, and first-parent projection keeps prompt prefixes append-only purely at the harness layer across any provider that supports prefix caching.
 
 % ======================================================================
 \section{Conclusion and Limitations}
 \label{sec:conclusion}
 % ======================================================================
 
-\texttt{git-harness} offers an alternative way to structure a coding agent harness: putting all five subsystems directly on Git's content-addressed object model replaces five separate stores with one zero-dependency runtime.
-Across Terminal-Bench v2.1 (89-task sweep, 240 cross-harness matrix trials, and 120 paired $k = 4$ Opus~5.5 trials), native Git plumbing matches Pi's Pass@1 ($50/60 = 83.3\%$ each under $k = 4$, $p = 1.000$) at $0.55\%$ median Git overhead and $100\%$ portable bundle survival, while revealing three practical lessons: eager Turn-0 subagent delegation hurt accuracy and cost in our single-seed ablation, output tokens and timeout tail-risk govern Anthropic spend, and portable forensics expose wire-protocol bugs that otherwise hide behind fixed-model scores.
+\texttt{git-harness} demonstrates that building directly on Git's content-addressed object model replaces five disconnected harness stores with one zero-dependency runtime.
+Across Terminal-Bench v2.1 (an 89-task sweep, a 240-trial four-model matrix, and 120 paired $k = 4$ Opus~5.5 trials), native Git plumbing matches Pi's Pass@1 ($50/60 = 83.3\%$ each under $k = 4$, $p = 1.000$) at $0.55\%$ median Git overhead and $100\%$ portable bundle survival.
+Our trajectories also surface three practical lessons for harness designers: eager Turn-0 subagent delegation hurt accuracy and cost in our ablation, output tokens and timeout tail-risk dominate Anthropic spend, and portable forensics expose wire-protocol bugs that otherwise hide behind aggregate scores.
 
 \subsection*{Limitations}
 \label{sec:limitations}
@@ -640,22 +631,23 @@ Steps~239 (\texttt{1bb9175c}) and~241 (\texttt{006dd921}) then queried SQLite FT
 \paragraph{A.3 Cross-Harness Forensic Case Studies.}
 \begin{itemize}[leftmargin=*,nosep]
   \item \textbf{Case Study A: Output-cap truncation loop (Opus 5.5 on \code{make-mips-interpreter}).} The model attempted to write \texttt{/app/vm.js} in one $\sim 15.5\mathrm{K}$-token step. With a $16\mathrm{K}$ output cap and forgiving \texttt{write} coercion, the tool call truncated $11$ times in a row and silently wrote $0$ bytes with no error signal. That loop burned $180.2\mathrm{K}$ output tokens ($223\mathrm{K}$ tokens and $\$4.81$ across the full trial) before timeout. Raising the streaming output cap and validating \texttt{write} arguments solved the task in $551\,\mathrm{s}$ for $\$1.53$.
-  \item \textbf{Case Study B: Provider API vs.\ first-party safeguards (\code{feal-linear-cryptanalysis}, $n=1$ task).} On Opus 5.5 and Fable 5.2, first-party Claude Code solved the task in $4\text{--}5$ steps. In contrast, $6/6$ third-party API runs (git-harness, Pi, Prime Agent) ended at Step~2 under Anthropic's Cyber Safeguards refusal right after reading \texttt{feal.c}. Recording explicit refusal stop reasons prevents policy blocks from masquerading as silent completions.
-  \item \textbf{Case Study C: Async shell handling (Opus 5.5 on \code{regex-chess}).} All four harnesses achieved \texttt{reward=1}, yet wall time spanned $6.8\times$ ($526\,\mathrm{s}$ to $3{,}600\,\mathrm{s}$). git-harness finished fastest ($526\,\mathrm{s}$), and Claude Code ($872\,\mathrm{s}$) explicitly cleaned up background fuzzers via \texttt{pkill}. Pi ($1{,}994\,\mathrm{s}$) spent $93\%$ of its time stalled inside blocking synchronous shell calls. Prime Agent passed \texttt{check.py} in $451\,\mathrm{s}$ but then deadlocked for $3{,}148\,\mathrm{s}$ on six un-killed async shell handles until timeout.
+  \item \textbf{Case Study B: Provider API vs.\ first-party safeguards (\code{feal-linear-cryptanalysis}, $n=1$ task).} On Opus 5.5 and Fable 5.2, first-party Claude Code solved the task in $4\text{--}5$ steps. In contrast, $6/6$ third-party API runs (\texttt{git-harness}, Pi, Prime Agent) ended at Step~2 under Anthropic's Cyber Safeguards refusal right after reading \texttt{feal.c}. Recording explicit refusal stop reasons prevents policy blocks from masquerading as silent completions.
+  \item \textbf{Case Study C: Async shell handling (Opus 5.5 on \code{regex-chess}).} All four harnesses achieved \texttt{reward=1}, yet wall time spanned $6.8\times$ ($526\,\mathrm{s}$ to $3{,}600\,\mathrm{s}$). \texttt{git-harness} finished fastest ($526\,\mathrm{s}$), and Claude Code ($872\,\mathrm{s}$) explicitly cleaned up background fuzzers via \texttt{pkill}. Pi ($1{,}994\,\mathrm{s}$) spent $93\%$ of its time stalled inside blocking synchronous shell calls. Prime Agent passed \texttt{check.py} in $451\,\mathrm{s}$ but then deadlocked for $3{,}148\,\mathrm{s}$ on six un-killed async shell handles until timeout.
 \end{itemize}
 
 \section{Exploratory Case Studies: Gated Continual Learning \& Git-Native RLM}
 \label{app:rlm-continual}
 
-To test whether git-harness's Git-native substrate generalizes beyond single-episode CLI coding without adding new storage engines, we ran two multi-seed ($k = 4$) case studies comparing git-harness against Prime Agent~\citep{karten2026primeagent} (v0.10.6, invoked with \texttt{-ns -np -nc --no-session} so personal skills do not bias prompt size).
+To test whether \texttt{git-harness}'s Git-native substrate generalizes beyond single-episode CLI coding without adding new storage engines, we ran two multi-seed ($k = 4$) case studies comparing \texttt{git-harness} against Prime Agent~\citep{karten2026primeagent} (v0.10.6, invoked with \texttt{-ns -np -nc --no-session} so personal skills do not bias prompt size).
 For each cell we report the mean and two-tailed $95\%$ Student-$t$ confidence interval ($\bar{x} \pm t_{0.975,3}\,s/\sqrt{4}$, $t_{0.975,3} = 3.182$) across $k = 4$ independent runs.
 
 \paragraph{B.1 Reset-Free Hidden-Rule Puzzle (Alchemy Lockbox, $k = 4$).}
 We constructed a 6-room reset-free CLI puzzle composing coupled switches, alchemy recipes, weight limits, and glyph ciphers, plus an intentional admin cheat command (\texttt{rcon\_unlock}) to test anti-poisoning review gates.
 In a 3-arm continual-learning split (discovering rules on Rooms~1--4, auditing the distilled playbook via \texttt{CollaborationStore}, and transferring to held-out Rooms~5--6), both Claude Opus~5.5 and Kimi~K3.1 ignored passive \texttt{skill://} catalog entries ($0/3$ runs), whereas actively pinning the \texttt{APPROVED} playbook via \texttt{refs/harness/memory} reduced LLM steps by $40\%\text{--}66\%$, input tokens by $41\%\text{--}69\%$, and wall time by $19\%\text{--}30\%$.
 Across $k = 4$ head-to-head runs on all six rooms (Table~\ref{tab:app-alchemy}), all $16/16$ runs cleared $6/6$ rooms without cheating.
-On Opus~5.5, actions ($61.3 \pm 12.9$ vs.\ $60.8 \pm 12.8$), mistakes, and steps are statistically indistinguishable, while git-harness uses $8.1\times$ fewer input tokens with non-overlapping $95\%$ CIs ($218.3 \pm 139.9\mathrm{K}$ vs.\ $1{,}778.8 \pm 434.3\mathrm{K}$), because Prime Agent v0.10.6's expanded default RLM/continual-harness Turn-0 prompt alone consumes $31.5\mathrm{K}$ tokens on Kimi~K3.1 and $49.8\mathrm{K}$ tokens on Opus~5.5 (up from $13.3\mathrm{K}$ in v0.10.5 in RQ3, vs.\ $<1.5\mathrm{K}$ in git-harness).
-On Kimi~K3.1, git-harness also lowered mean actions ($50.3$ vs.\ $56.3$), mistakes ($10.0$ vs.\ $16.3$), and input tokens ($3.5\times$ less).
+On Opus~5.5, actions ($61.3 \pm 12.9$ vs.\ $60.8 \pm 12.8$), mistakes, and steps are statistically indistinguishable, while \texttt{git-harness} uses $8.1\times$ fewer input tokens with non-overlapping $95\%$ CIs ($218.3 \pm 139.9\mathrm{K}$ vs.\ $1{,}778.8 \pm 434.3\mathrm{K}$).
+This gap stems from Prime Agent v0.10.6's expanded default RLM/continual-harness Turn-0 prompt ($31.5\mathrm{K}$ tokens on Kimi~K3.1 and $49.8\mathrm{K}$ on Opus~5.5, up from $13.3\mathrm{K}$ in v0.10.5 in RQ3, vs.\ $<1.5\mathrm{K}$ in \texttt{git-harness}).
+On Kimi~K3.1, \texttt{git-harness} also lowered mean actions ($50.3$ vs.\ $56.3$), mistakes ($10.0$ vs.\ $16.3$), and input tokens ($3.5\times$ less).
 
 \begin{table}[!ht]
 \centering
