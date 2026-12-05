@@ -138,82 +138,82 @@ plt.savefig(os.path.join(OUT_DIR, "fig_architecture.pdf"), bbox_inches="tight", 
 plt.close()
 
 # ==============================================================================
-# Figure 2: Mapping Agent State onto Git's Native Object Model (no L0-L3 framing)
+# Figure 2: Mapping Agent State onto Git's Native Object Model
 # ==============================================================================
-fig, ax = plt.subplots(figsize=(11.2, 4.35), dpi=300)
+fig, ax = plt.subplots(figsize=(11.4, 4.45), dpi=300)
 ax.set_xlim(0.0, 1.0)
 ax.set_ylim(0.0, 1.0)
 ax.axis("off")
 
 # Left side: Active Prompt Window (model-visible)
 prompt_box = FancyBboxPatch(
-    (0.015, 0.16), 0.255, 0.72,
+    (0.015, 0.165), 0.245, 0.715,
     boxstyle="round,pad=0.012,rounding_size=0.020",
     facecolor="#eff6ff", edgecolor="#2563eb", linewidth=1.6, zorder=2
 )
 ax.add_patch(prompt_box)
-ax.text(0.1425, 0.80, "Active Prompt Window", ha="center", va="center",
-        fontweight="bold", fontsize=10.4, color="#0f172a", zorder=3)
-ax.text(0.1425, 0.715, "(Model-Visible Context)", ha="center", va="center",
-        fontsize=8.3, style="italic", color="#1d4ed8", zorder=3)
+ax.text(0.1375, 0.805, "Active Prompt Window", ha="center", va="center",
+        fontweight="bold", fontsize=10.3, color="#0f172a", zorder=3)
+ax.text(0.1375, 0.725, "(Model-Visible Context)", ha="center", va="center",
+        fontsize=8.2, style="italic", color="#1d4ed8", zorder=3)
 ax.text(
-    0.1425, 0.45,
-    "Fixed model weights\n"
-    "(model-agnostic adapters)\n\n"
+    0.1375, 0.45,
+    "Compact Turn-0 prompt\n"
+    "(<1.5K tok, 4 core tools)\n\n"
     "--first-parent projected\n"
     "conversation spine\n\n"
     "Head/tail previews +\n"
     "blob://<sha> pointers\n\n"
-    "Append-only prefix across\n"
-    "forward turns",
-    ha="center", va="center", fontsize=8.4, color="#334155", linespacing=1.30, zorder=3
+    "Append-only prefix for\n"
+    "KV-cache reuse",
+    ha="center", va="center", fontsize=8.3, color="#334155", linespacing=1.28, zorder=3
 )
 
-# Dashed vertical boundary
-bx = 0.340
-ax.plot([bx, bx], [0.14, 0.91], color="#dc2626", ls="--", lw=1.5, zorder=4)
+# Dashed vertical boundary (generous horizontal channel x=0.275..0.415)
+bx = 0.345
+ax.plot([bx, bx], [0.15, 0.90], color="#dc2626", ls="--", lw=1.4, zorder=3)
 ax.text(
-    bx, 0.935, "Prompt / Git Boundary",
+    bx, 0.932, "Prompt / Git Boundary",
     ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#dc2626"
 )
 
-# Bidirectional transition arrows across the boundary
-draw_arrow(ax, 0.282, 0.64, 0.395, 0.64, "offload / commitTurn", "#2563eb", ly=0.048)
-draw_arrow(ax, 0.395, 0.40, 0.282, 0.40, "project / read / recall", "#0f766e", ls="--", ly=-0.048)
+# Bidirectional transition arrows across the boundary (clean white pill labels)
+draw_arrow(ax, 0.274, 0.65, 0.408, 0.65, "offload / commitTurn", "#2563eb", ly=0.058)
+draw_arrow(ax, 0.408, 0.38, 0.274, 0.38, "project / read / recall", "#0f766e", ls="--", ly=-0.058)
 
 # Right container: Git Object Database (refs/harness/*)
 git_bg = FancyBboxPatch(
-    (0.405, 0.16), 0.580, 0.72,
+    (0.420, 0.165), 0.565, 0.715,
     boxstyle="round,pad=0.012,rounding_size=0.020",
     facecolor="#f8fafc", edgecolor="#94a3b8", linewidth=1.2, zorder=1
 )
 ax.add_patch(git_bg)
 ax.text(
-    0.695, 0.935, "Git Object Database  (isolated refs/harness/*, zero host-repo pollution)",
+    0.7025, 0.932, "Git Object Database  (isolated refs/harness/*, zero host-repo pollution)",
     ha="center", va="bottom", fontsize=9.0, fontweight="bold", color="#0f172a"
 )
 
 # 2x2 Grid of native Git primitives matching Section 2.2 bullets
 cards = [
     (
-        0.424, 0.542, 0.254, 0.305, "#f0fdfa", "#0d9488",
+        0.438, 0.545, 0.252, 0.305, "#f0fdfa", "#0d9488",
         "Blobs  (Tool Outputs)",
-        "git hash-object -w (>8 KiB)\nContent-addressed dedup\nExact retrieval via read"
+        "Attached at turn/blobs/<sha> (>8 KiB)\nGC-safe & content-addressed\nExact retrieval via read"
     ),
     (
-        0.712, 0.542, 0.254, 0.305, "#faf5ff", "#7c3aed",
+        0.715, 0.545, 0.252, 0.305, "#faf5ff", "#7c3aed",
         "Shadow Trees  (Snapshots)",
         "Private GIT_INDEX_FILE\nwrite-tree per mutating turn\nUser index & branches untouched"
     ),
     (
-        0.424, 0.192, 0.254, 0.305, "#fffbeb", "#d97706",
+        0.438, 0.195, 0.252, 0.305, "#fffbeb", "#d97706",
         "Commits & Refs  (History)",
-        "Coupled events + tree SHA\nsessions / agents / memory / skills\nCoupled chat + code rewind"
+        "Events + turn/blobs + workspace tree\nsessions, agents, memory, skills, imported\nCoupled chat + code rewind"
     ),
     (
-        0.712, 0.192, 0.254, 0.305, "#ecfdf5", "#059669",
+        0.715, 0.195, 0.252, 0.305, "#ecfdf5", "#059669",
         "Parent2, Notes & FTS5",
-        "parent2 compact & subagent merges\nGit notes verdicts + git bundle\nDisposable SQLite FTS5 cold recall"
+        "parent2 compact & subagent merges\nReview notes + scrubbed git bundles\nDisposable SQLite FTS5 cold recall"
     ),
 ]
 
@@ -225,16 +225,16 @@ for cx, cy, cw, ch, fc, ec, title, body in cards:
     )
     ax.add_patch(p)
     ax.text(cx + cw / 2, cy + ch * 0.77, title, ha="center", va="center",
-            fontweight="bold", fontsize=9.2, color="#0f172a", zorder=3)
+            fontweight="bold", fontsize=9.1, color="#0f172a", zorder=3)
     ax.text(cx + cw / 2, cy + ch * 0.34, body, ha="center", va="center",
-            fontsize=8.0, color="#334155", linespacing=1.35, zorder=3)
+            fontsize=7.9, color="#334155", linespacing=1.35, zorder=3)
 
 # Bottom summary bar
 ax.text(
     0.50, 0.065,
     "Every external harness artifact (outputs, snapshots, transcripts, subagents, memory, skills) maps onto immutable Git objects\n"
-    "and exports atomically as a single portable session.bundle without touching git status or user branches.",
-    ha="center", va="center", fontsize=8.2, color="#334155", linespacing=1.42,
+    "and exports as a single portable session.bundle (or secret-scrubbed handoff bundle) without touching git status or user branches.",
+    ha="center", va="center", fontsize=8.1, color="#334155", linespacing=1.42,
     bbox=dict(boxstyle="round,pad=0.35", facecolor="#f8fafc", edgecolor="#cbd5e1", lw=0.9)
 )
 
