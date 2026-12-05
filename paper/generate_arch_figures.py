@@ -50,66 +50,88 @@ def draw_arrow(ax, x1, y1, x2, y2, label="", color="#475569", ls="-", lx=0.0, ly
 # ==============================================================================
 # Figure 1: Six-Layer Git-First Architecture Diagram
 # ==============================================================================
-fig, ax = plt.subplots(figsize=(11.2, 5.5), dpi=300)
+fig, ax = plt.subplots(figsize=(11.4, 5.85), dpi=300)
 ax.set_xlim(0.0, 1.0)
 ax.set_ylim(0.0, 1.0)
 ax.axis("off")
 
 # Layer 5 (Top)
 draw_box(
-    ax, 0.02, 0.83, 0.96, 0.14,
+    ax, 0.02, 0.85, 0.96, 0.125,
     "Layer 5: Surfaces & Evaluation Adapters (CLI / JSON-RPC 2.0 / Harbor)",
-    "Streaming REPL  |  Headless run  |  --profile NDJSON  |  Atomic --bundle-out (100% timeout survival)  |  SIGTERM abort",
-    "#f8fafc", "#64748b", title_y=0.69, body_y=0.28
+    "Interactive & headless CLI  |  --profile NDJSON  |  --bundle-out (100% timeout survival)  |  share / import handoff",
+    "#f8fafc", "#64748b", title_y=0.69, body_y=0.28, fs_t=10.3, fs_b=8.4
 )
 
-# Middle Row: Layers 2, 3, 4 (generous horizontal widths & gaps)
+# Narrow tool/hook attachment rail connecting Layers 3 & 4 into Layer 2
+rail_y = 0.778
+ax.plot([0.22, 0.78], [rail_y, rail_y], color="#64748b", ls=":", lw=1.2, zorder=3)
+ax.plot([0.475, 0.475], [0.735, rail_y], color="#7c3aed", ls=":", lw=1.2, zorder=3)
+ax.plot([0.78, 0.78], [0.735, rail_y], color="#059669", ls=":", lw=1.2, zorder=3)
+draw_arrow(ax, 0.22, rail_y, 0.22, 0.732, "", "#2563eb", ls=":")
+ax.text(
+    0.50, rail_y + 0.002, "optional plugins attach to Layer 2 via narrow tool & hook interfaces",
+    ha="center", va="center", fontsize=7.6, style="italic", color="#475569", zorder=5,
+    bbox=dict(boxstyle="round,pad=0.16", facecolor="white", edgecolor="#cbd5e1", lw=0.7)
+)
+
+# Middle Row: Layers 2, 3, 4 (clean horizontal gaps + right margin at x=0.955 for bundle rail)
 draw_box(
-    ax, 0.02, 0.43, 0.30, 0.30,
+    ax, 0.02, 0.43, 0.285, 0.295,
     "Layer 2: Agent Runtime",
-    "4-tool core (read / write / edit / bash)\nWave-parallel Promise.all\nblob://<sha> offload + Vision read\nmaxSteps synthesis + StuckLoopHook",
-    "#eff6ff", "#2563eb", title_y=0.82, body_y=0.38
+    "4-tool core (read / write / edit / bash)\nWave-parallel read/write execution\nOptional python_repl + host-RPC bridge\nturn/blobs offload  |  StuckLoop & Meter hooks",
+    "#eff6ff", "#2563eb", title_y=0.83, body_y=0.39, fs_t=10.0, fs_b=7.9
 )
 
 draw_box(
-    ax, 0.35, 0.43, 0.30, 0.30,
+    ax, 0.34, 0.43, 0.27, 0.295,
     "Layer 3: Subagent Orchestrator",
-    "spawn (fork / orphan modes)\nLinked git worktrees\nReview gates -> refs/notes/*\nsquash / provenance-only / drop",
-    "#faf5ff", "#7c3aed", title_y=0.82, body_y=0.38
+    "spawn (fork / orphan modes)\nLinked git worktrees\nReview gates -> Git notes\nsquashMerge / provenance-only / drop",
+    "#faf5ff", "#7c3aed", title_y=0.83, body_y=0.39, fs_t=10.0, fs_b=7.9
 )
 
 draw_box(
-    ax, 0.68, 0.43, 0.30, 0.30,
-    "Layer 4: Knowledge & Safety",
-    "MemoryStore (refs/harness/memory)\nSkillStore (refs/harness/skills)\nDisposable SQLite FTS5 RecallIndex\nMCP stdio + OS Sandbox (seatbelt/bwrap)",
-    "#ecfdf5", "#059669", title_y=0.82, body_y=0.38
+    ax, 0.645, 0.43, 0.27, 0.295,
+    "Layer 4: Knowledge, Review & Safety",
+    "MemoryStore & SkillStore (orphan refs)\nCollaborationStore (refs/harness/reviews/*)\nDisposable SQLite FTS5 RecallIndex\nMCP stdio + OS Sandbox (seatbelt / bwrap)",
+    "#ecfdf5", "#059669", title_y=0.83, body_y=0.39, fs_t=9.7, fs_b=7.8
 )
 
-# Layer 1: Session Store
+# Layer 1: Session Store (two balanced lines)
 draw_box(
-    ax, 0.02, 0.21, 0.96, 0.14,
-    "Layer 1: Git-Backed Session Store (refs/harness/sessions/*, archive/*, abandoned/*)",
-    "Co-atomic turn commits (events + Workspace-Tree)  |  --first-parent KV-cache projection  |  Dual-parent compact & merge anchors  |  history show/diff/rewind",
-    "#fffbeb", "#d97706", title_y=0.69, body_y=0.28
+    ax, 0.02, 0.205, 0.96, 0.145,
+    "Layer 1: Git-Backed Session Store (refs/harness/sessions/*, archive/*, abandoned/*, imported/*)",
+    "Coupled turn commits (events + turn/blobs + workspace tree)  |  --first-parent KV-cache projection\n"
+    "Dual-parent compact & merge anchors  |  history show/diff/rewind  |  secret-scrubbed handoff bundles",
+    "#fffbeb", "#d97706", title_y=0.75, body_y=0.31, fs_t=10.1, fs_b=8.2
 )
 
-# Layer 0: Git Plumbing
+# Layer 0: Git Plumbing (two balanced lines, no internal src/ path)
 draw_box(
     ax, 0.02, 0.02, 0.96, 0.125,
-    "Layer 0: Zero-Dependency Git Plumbing & Isolated Shadow Index (src/git-store/)",
-    "hash-object / write-tree / commit-tree / update-ref via private GIT_INDEX_FILE  |  Zero host-repo pollution  |  Detached --git-dir + >25 MiB / unborn .git guards",
-    "#f0fdfa", "#0d9488", title_y=0.68, body_y=0.27
+    "Layer 0: Zero-Dependency Git Plumbing & Isolated Shadow Index",
+    "Native loose-object I/O + private GIT_INDEX_FILE (zero host-repo pollution, bounded caches)\n"
+    "Detached --git-dir mode (auto-excludes >25 MiB files, VM images, compiled binaries, unborn .git)",
+    "#f0fdfa", "#0d9488", title_y=0.74, body_y=0.30, fs_t=10.1, fs_b=8.2
 )
 
-# Arrows
-draw_arrow(ax, 0.17, 0.818, 0.17, 0.742, "turn / events", "#334155", lx=0.065)
-draw_arrow(ax, 0.50, 0.818, 0.50, 0.742, "bundle export", "#64748b", ls="--", lx=0.072)
-draw_arrow(ax, 0.332, 0.58, 0.338, 0.58, "", "#7c3aed")
-draw_arrow(ax, 0.662, 0.58, 0.668, 0.58, "", "#059669")
-draw_arrow(ax, 0.17, 0.418, 0.17, 0.362, "commitTurn / project", "#2563eb", lx=0.088)
-draw_arrow(ax, 0.50, 0.418, 0.50, 0.362, "squashMerge / archive", "#7c3aed", lx=0.095)
-draw_arrow(ax, 0.83, 0.418, 0.83, 0.362, "ensureFresh FTS5", "#059669", ls="--", lx=-0.085)
-draw_arrow(ax, 0.50, 0.198, 0.50, 0.157, "pure Git plumbing (p50 = 47 ms @ 10K files)", "#0d9488", lx=0.185)
+# Vertical Arrows (strictly acyclic downward dependencies)
+draw_arrow(ax, 0.12, 0.838, 0.12, 0.735, "turn / events", "#334155", lx=0.056)
+
+# Layer 5 -> Layer 1 bundle/share/import rail on far right (bypasses Layer 3 & 4 cleanly)
+rail_x = 0.955
+ax.plot([rail_x, rail_x], [0.838, 0.375], color="#64748b", ls="--", lw=1.3, zorder=4)
+draw_arrow(ax, rail_x, 0.395, rail_x, 0.360, "", "#64748b", ls="--")
+ax.text(
+    rail_x, 0.585, "bundle / share / import",
+    ha="center", va="center", rotation=90, fontsize=7.8, color="#475569", zorder=5,
+    bbox=dict(boxstyle="round,pad=0.16", facecolor="white", edgecolor="none", alpha=0.95)
+)
+
+draw_arrow(ax, 0.172, 0.418, 0.172, 0.362, "commitTurn / project", "#2563eb", lx=0.082)
+draw_arrow(ax, 0.485, 0.418, 0.485, 0.362, "squashMerge / archive", "#7c3aed", lx=0.088)
+draw_arrow(ax, 0.782, 0.418, 0.782, 0.362, "ensureFresh FTS5", "#059669", ls="--", lx=-0.075)
+draw_arrow(ax, 0.50, 0.193, 0.50, 0.157, "pure Git plumbing (p50 = 47 ms @ 10K files)", "#0d9488", lx=0.185)
 
 fig.subplots_adjust(left=0.005, right=0.995, top=0.995, bottom=0.005)
 plt.savefig(os.path.join(OUT_DIR, "fig_architecture.pdf"), bbox_inches="tight", pad_inches=0.06)
@@ -186,7 +208,7 @@ cards = [
     (
         0.424, 0.192, 0.254, 0.305, "#fffbeb", "#d97706",
         "Commits & Refs  (History)",
-        "Co-atomic events + tree SHA\nsessions / agents / memory / skills\nAtomic chat + code rewind"
+        "Coupled events + tree SHA\nsessions / agents / memory / skills\nCoupled chat + code rewind"
     ),
     (
         0.712, 0.192, 0.254, 0.305, "#ecfdf5", "#059669",
