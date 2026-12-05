@@ -136,7 +136,7 @@ Layer~0 handles Git object storage, Layer~1 manages session DAGs and prompt proj
 Layer~3 coordinates worktree subagents, Layer~4 provides cold-recall search and versioned memory, and Layer~5 exposes CLI and RPC surfaces.
 Layers~3 and~4 attach to Layer~2 only through narrow tool and hook interfaces.
 This separation keeps the default prompt compact when optional features are disabled.
-The runtime has zero npm dependencies and runs natively on Node.js ($\ge 22.18$).
+The runtime has zero npm dependencies and runs natively on Node.js.
 It uses built-in SQLite for disposable search indexing and system \texttt{git} for all persistent storage.
 
 \subsection{Mapping agent state onto Git's object model}
