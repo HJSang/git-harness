@@ -181,33 +181,31 @@ Actual cache hits still depend on provider-side TTL and eviction, which lie outs
 
 \subsection{Wave-parallel runtime, blob offloading, and subagent orchestration}
 \label{sec:runtime-orch}
-\paragraph{Minimal four-tool runtime and optional stateful Python REPL (Layer 2).}
-Layer~2 exposes four core tools (\texttt{read}, \texttt{write}, \texttt{edit}, \texttt{bash} with optional model-chosen \texttt{timeoutSec}) with wave-parallel execution.
-Contiguous read-only or parallel-safe calls run concurrently with deterministic output ordering, while mutating calls serialize the wave.
-Adopting the persistent Python REPL idea from Prime Agent~\citep{karten2026primeagent}, an optional \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns, restarts automatically on timeout or crash, and resets atomically via a \texttt{SessionStore.onRewind} hook whenever a session rewinds.
-An optional bidirectional host-RPC bridge inside \texttt{python\_repl} exposes a pre-imported \texttt{harness} module (\texttt{log}, \texttt{read\_file}, \texttt{view\_image}, \texttt{diff}, \texttt{recall}, \texttt{compact}, \texttt{subagent}, and \texttt{parallel}) backed directly by Git objects and bounded by host-enforced recursion limits, enabling single-REPL Recursive Language Model (RLM) workflows without exposing API keys or mutable \texttt{.git} access to Python.
-Two opt-in autonomy helpers inspired by Freehand~\citep{zeng2026freehand}---a prefix-invariant per-turn \texttt{ResourceMeterHook} and a model-callable \texttt{compact} tool creating dual-parent Git anchors---are also available (kept opt-in and inactive during the Terminal-Bench sweeps in Section~\ref{sec:evaluation}).
-Two lightweight guards protect long runs: a per-step streaming watchdog aborts hung model responses, and a pre-exit Git diff hook catches stray temporary files.
-The \texttt{read} tool handles line ranges, multimodal images, historical commit files, skill documents, and offloaded blobs.
-Any tool output over a threshold ($8\,\mathrm{KiB}$ default for \texttt{bash}) is written to Git's object store, attached under \code{turn/blobs/<sha>} in the turn commit tree (so it survives \texttt{git gc} and is packed into \texttt{session.bundle}), and replaced in the prompt with a head-and-tail preview plus a \code{blob://<sha>} pointer.
-This combines observation masking~\citep{lindenbauer2025complexity} with exact on-demand retrieval.
+
+\paragraph{Minimal four-tool runtime and blob offloading (Layer 2).}
+Layer~2 exposes four core tools---\texttt{read}, \texttt{write}, \texttt{edit}, and \texttt{bash} (with optional model-chosen \texttt{timeoutSec})---executed in wave-parallel batches: contiguous read-only calls run concurrently with deterministic output ordering, while mutating calls serialize the wave.
+The \texttt{read} tool provides one uniform interface over workspace line ranges, multimodal images, historical commit snapshots, skill documents, and offloaded blobs.
+Any tool output exceeding a size threshold ($8\,\mathrm{KiB}$ default for \texttt{bash}) is written to Git's object store, attached under \code{turn/blobs/<sha>} in the turn commit tree (surviving \texttt{git gc} and packing automatically into \texttt{session.bundle}), and replaced in the prompt with a head-and-tail preview plus a \code{blob://<sha>} pointer---pairing observation masking~\citep{lindenbauer2025complexity} with exact on-demand retrieval.
+Two lightweight guards protect long runs: a per-step streaming watchdog aborts hung model responses, and a pre-exit diff hook flags stray temporary files.
+
+\paragraph{Optional stateful Python REPL and autonomy helpers.}
+Following Prime Agent~\citep{karten2026primeagent}, an optional \texttt{python\_repl} tool keeps heavy libraries (PyTorch, NumPy, SciPy, Stan) resident across turns, auto-restarts on timeout or crash, and resets cleanly via \texttt{SessionStore.onRewind} whenever the session rewinds.
+When enabled, a bidirectional host-RPC bridge exposes a pre-imported \texttt{harness} module (\texttt{log}, \texttt{read\_file}, \texttt{view\_image}, \texttt{diff}, \texttt{recall}, \texttt{compact}, \texttt{subagent}, and \texttt{parallel}) backed by immutable Git objects under host-enforced recursion limits, supporting single-REPL Recursive Language Model (RLM) workflows without exposing API keys or mutable \texttt{.git} access to Python.
+Two opt-in helpers inspired by Freehand~\citep{zeng2026freehand}---a prefix-invariant per-turn resource meter and a model-callable \texttt{compact} tool creating dual-parent Git anchors---are also available (inactive during the Terminal-Bench sweeps in Section~\ref{sec:evaluation}).
 
 \paragraph{Git-native subagent lifecycle (Layer 3).}
 Subagent orchestration follows four stages:
 \begin{enumerate}[leftmargin=*,nosep]
-  \item \textbf{Spawn:} Creates an isolated subagent branch, either forked from parent context or started as an orphan. It can also provision a linked worktree seeded with the parent's uncommitted files.
-  \item \textbf{Run:} Executes either the native runtime loop or an external CLI runner under one interface.
-  \item \textbf{Review:} Runs shell verification gates inside the subagent's worktree and stores structured verdicts in Git review notes.
-  \item \textbf{Integrate:} Acquires an in-process per-session lock to serialize ref updates across parallel workers. It supports squash-merging with conservative file-level three-way conflict checks and dual-parent provenance, cherry-picking, or archiving dropped branches.
+  \item \textbf{Spawn:} Creates an isolated subagent branch (forked from parent context or started as an orphan) and optionally provisions a linked worktree seeded with uncommitted parent files.
+  \item \textbf{Run:} Executes either the native runtime loop or an external CLI runner behind one uniform interface.
+  \item \textbf{Review:} Runs shell verification gates inside the subagent's worktree and records structured verdicts in Git notes.
+  \item \textbf{Integrate:} Acquires an in-process per-session lock to serialize ref updates, supporting squash-merges with file-level three-way conflict checks and dual-parent provenance, cherry-picking, or archiving dropped branches.
 \end{enumerate}
 
 \paragraph{Boundary-only agent-to-agent communication.}
-Some harnesses coordinate running workers through live message queues or shared chat buses~\citep{karten2026primeagent}.
-\texttt{git-harness} instead mediates agent-to-agent communication strictly at Git branch boundaries (spawn and integrate).
-Parent context and uncommitted files flow downward at spawn time.
-Verification verdicts and compact summaries flow upward through Git notes and dual-parent merge commits, while dropped worker branches remain searchable via cold recall.
-This design gives up mid-flight peer steering.
-In return, it never rewrites the parent prompt prefix, serializes merges without ref races, and preserves complete commit-level auditability.
+Rather than coordinating active workers over live message queues or shared chat buses~\citep{karten2026primeagent}, \texttt{git-harness} mediates communication strictly at Git branch boundaries (spawn and integrate).
+Parent context and uncommitted files flow downward at spawn; verification verdicts and compact summaries flow upward via Git notes and dual-parent merge commits, while dropped branches remain searchable via cold recall.
+This trades away mid-flight peer steering in exchange for an untouched parent prompt prefix, race-free merges, and complete commit-level auditability.
 
 \subsection{Exact retrieval of compacted history and gated memory/skills}
 \label{sec:knowledge}
