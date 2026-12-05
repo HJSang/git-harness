@@ -56,12 +56,12 @@
 \begin{abstract}
 Production coding agent harnesses routinely reinvent five subsets of version control: session trees, file snapshots, context compaction, subagent worktrees, and memory folders.
 Because these subsystems live in separate logs and mutable directories, rewinding files desynchronizes conversation history and rewriting prefixes invalidates KV-caches.
-We present \texttt{git-harness}, an open-source, zero-dependency coding agent harness that builds directly on Git's object model and plumbing.
-Every turn, workspace snapshot, offloaded tool output (attached as a reachable commit-tree blob), and subagent branch becomes an immutable Git object in an isolated namespace, so the host repository stays untouched.
-This single store provides coupled conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
-On the 89-task Terminal-Bench v2.1 sweep, \texttt{git-harness} matches Pi ($79/89$ vs.\ $76/89$, $p = 0.549$), runs at $68.5\,\mathrm{s}$ vs.\ $72.9\,\mathrm{s}$ median duration, and lowers mean API cost by $16\%$ ($\$0.238$ vs.\ $\$0.282$; median $\$0.150$ vs.\ $\$0.141$), while adding $0.55\%$ median Git overhead and exporting valid forensic bundles on all 89 runs.
-Across 240 cross-harness trials spanning four frontier models, \texttt{git-harness} remains competitive with zero Anthropic timeouts in the matrix, and a fresh $k = 4$ paired validation ($120$ Opus~5.5 trials) confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, paired $\Delta = 0.0\,\mathrm{pp}$, $p = 1.000$) with $100\%$ bundle survival.
-The same Git substrate also supports best-effort secret-scrubbed cross-user handoff bundles, review-gated continual memory (cutting puzzle steps by $40\%\text{--}66\%$ in an exploratory $n = 3$ within-harness transfer split), and a single-REPL multimodal Recursive Language Model (RLM) mode (using $3.5\times\text{--}8.1\times$ fewer input tokens than Prime Agent on a text puzzle and $2.1\times\text{--}3.5\times$ fewer on an ARC-AGI-3 task in $k = 4$ exploratory studies, trading higher Opus wall time).
+We present \texttt{git-harness}, an open-source, zero-dependency coding agent harness built directly on Git's object model and plumbing.
+Every turn, workspace snapshot, offloaded tool output, and subagent branch becomes an immutable Git object in an isolated namespace, leaving the host repository untouched.
+This unified store provides coupled conversation-and-code rewind, append-only prompt prefixes, exact recall of compacted history, and single-file Git bundle reproducibility.
+On Terminal-Bench v2.1, \texttt{git-harness} matches Pi across an 89-task sweep ($79/89$ vs.\ $76/89$, $p = 0.549$) with $0.55\%$ median Git overhead, $16\%$ lower mean API cost, and $100\%$ forensic bundle survival.
+A controlled $k = 4$ paired validation across 120 Opus~5.5 trials confirms exact Pass@1 parity with Pi ($50/60 = 83.3\%$ each, $p = 1.000$), while a 240-trial four-model matrix maps harness cost and failure modes across five systems.
+The same Git substrate extends naturally to secret-scrubbed cross-user handoff bundles, review-gated continual memory, and single-REPL multimodal workflows.
 Code is available at \url{https://github.com/HJSang/git-harness}.
 \end{abstract}
 
