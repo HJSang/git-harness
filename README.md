@@ -258,7 +258,20 @@ node src/cli/main.ts memory put system/conventions.md "Prefer minimal diffs."
 node src/cli/main.ts skills list
 node src/cli/main.ts recall "query terms"
 node src/cli/main.ts rpc   # NDJSON JSON-RPC 2.0 server over stdio
+node src/cli/main.ts web   # Browser UI on http://127.0.0.1:4173
 ```
+
+The `web` subcommand serves a dependency-free browser client over the *same*
+`HarnessRpcServer` dispatcher the stdio transport uses — sessions, transcript,
+the session DAG with one-click co-atomic rewind, and persistent memory. Without a
+model API key it still starts in browse-only mode (everything but `turn.run`).
+
+```bash
+node src/cli/main.ts web --port 8080        # or HARNESS_WEB_PORT=8080
+```
+
+> The server binds to loopback and rejects cross-origin requests: `turn.run`
+> executes agent tools with your credentials, so do not expose it to a network.
 
 ### 6. Harbor Benchmark Runner
 
@@ -322,7 +335,7 @@ console.log(result.commitSha, result.stopReason, result.assistantText);
 - `src/skills/` — **Layer 4** *(optional)*: Git-native versioned skills (`refs/harness/skills` + FS discovery), `skill://<name>/SKILL.md` progressive disclosure, and anti-poisoning promotion gates.
 - `src/mcp/` — **Layer 4** *(optional)*: thin zero-dep JSON-RPC 2.0 MCP stdio client (`McpStdioClient`, `loadMcpTools`).
 - `src/sandbox/` — **Layer 4** *(optional)*: OS kernel `bash` sandboxing (`sandbox-exec` on macOS, `bwrap` on Linux).
-- `src/rpc/` & `src/cli/` — **Layer 5**: thin NDJSON JSON-RPC 2.0 server & streaming interactive/headless CLI.
+- `src/rpc/`, `src/web/` & `src/cli/` — **Layer 5**: thin NDJSON JSON-RPC 2.0 server, zero-dep loopback browser UI (`web`), & streaming interactive/headless CLI.
 - `src/eval/` & `harbor/` — P1 ablation suite, step profiler analyzer, and Harbor benchmark runner adapter.
 
 ## Documentation & Examples
