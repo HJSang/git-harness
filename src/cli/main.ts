@@ -46,6 +46,7 @@ import {
   type SessionCommitRecord,
 } from "../session/index.ts";
 import { SkillStore, createSkillCatalogHook } from "../skills/index.ts";
+import { serveWeb } from "../web/server.ts";
 
 export function formatSessionLog(records: SessionCommitRecord[], currentHead: string | null): string {
   if (records.length === 0) return "(no turns committed yet)";
@@ -182,6 +183,9 @@ function printHelp(): void {
       "  /status                Show current session ref, HEAD, and active model",
       "  /help                  Show this help",
       "  /quit                  Exit",
+      "",
+      "Subcommands:",
+      "  web [--port N]         Serve the browser UI on 127.0.0.1 (default 4173)",
     ].join("\n"),
   );
 }
@@ -229,6 +233,7 @@ export async function runCli(argv: string[]): Promise<void> {
   let allowOutsideWorkspace = false;
   let profilePath: string | undefined;
   let bundleOutPath: string | undefined;
+  let webPort = Number(process.env.HARNESS_WEB_PORT ?? 4173);
   let timeBudgetSec: number | undefined = process.env.HARNESS_TIME_BUDGET_SEC
     ? Number(process.env.HARNESS_TIME_BUDGET_SEC)
     : undefined;
@@ -271,6 +276,7 @@ export async function runCli(argv: string[]): Promise<void> {
     else if (arg === "--allow-outside-workspace") allowOutsideWorkspace = true;
     else if (arg === "--profile" && argv[i + 1]) profilePath = argv[++i]!;
     else if (arg === "--bundle-out" && argv[i + 1]) bundleOutPath = argv[++i]!;
+    else if (arg === "--port" && argv[i + 1]) webPort = Number(argv[++i]!);
     else if (arg === "--time-budget-sec" && argv[i + 1]) timeBudgetSec = Number(argv[++i]!);
     else if (arg === "--no-stream") enableStream = false;
     else if (arg === "--approve") enableApprove = true;
@@ -662,7 +668,7 @@ export async function runCli(argv: string[]): Promise<void> {
         })
       : undefined;
 
-    if (subcmd === "rpc") {
+    if (subcmd === "rpc" || subcmd === "web") {
       const server = new HarnessRpcServer({
         store: gitStore,
         sessions,
@@ -671,6 +677,13 @@ export async function runCli(argv: string[]): Promise<void> {
         runtime,
         orchestrator,
       });
+      if (subcmd === "web") {
+        const { url } = await serveWeb({ rpc: server, port: webPort });
+        console.log(`git-harness web UI -> ${url}`);
+        console.log("Loopback only. Ctrl+C to stop.");
+        await new Promise(() => {});
+        return;
+      }
       await server.serveStdio();
       return;
     }
